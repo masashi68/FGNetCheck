@@ -250,6 +250,18 @@ foreach ($name in @('Get-Content', 'Set-Content', 'Add-Content', 'Get-ChildItem'
 $calls = @($ast.FindAll($isCommand, $true) | Where-Object { $_.GetCommandName() -eq 'Start-Process' })
 Assert ($calls.Count -eq 2 -and @($calls | Where-Object { $_.Extent.Text -notmatch ' -WorkingDirectory ' }).Count -eq 0) 'Start-Process は作業フォルダーを指定する'
 
+# ---- 起動し直すときの引数 ----
+Write-Host '起動し直すときの引数'
+. (Get-FunctionText @('Get-RelaunchArgs', 'ConvertFrom-PathArg', 'Get-FullPath'))
+Assert ((Get-RelaunchArgs 'Menu' $me '') -eq "-Mode Menu -UserSid $me") '-BackupFile が無ければ、モードと SID だけ'
+foreach ($p in @('C:\a b\backup_1.json', "C:\a & b\it's [1] 100%\backup_1.json", 'C:\設定 保存\backup_1.json')) {
+    $r = Get-RelaunchArgs 'Restore' $me $p
+    $ok = $r -match '^-Mode Restore -UserSid [S0-9-]+ -BackupFile64 ([A-Za-z0-9+/=]+)$'
+    Assert ($ok -and (ConvertFrom-PathArg $Matches[1]) -eq $p) "パスがそのまま届く: $p" $r
+}
+Assert ((Get-FullPath 'backup\backup_1.json' 'C:\w [1] x') -eq 'C:\w [1] x\backup\backup_1.json') '相対パスは、起動した場所からの完全なパスになる'
+Assert ((Get-FullPath 'D:\b\backup_1.json' 'C:\w') -eq 'D:\b\backup_1.json') '完全なパスはそのまま'
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"

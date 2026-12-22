@@ -29,12 +29,15 @@ if (-not $body.Contains($verLine)) { throw "版番号の行が見つかりませ
 $body = $body.Replace($verLine, "`$AppVersion = '$Version'")
 
 # cmd が読む部分は ASCII だけにする（cmd は UTF-8 を正しく表示できず、BOM があると 1 行目が壊れる）。
-# 印は分けて書き、この行自体が印として見つからないようにする
+# 印は分けて書き、この行自体が印として見つからないようにする。
+# 引数は -Command の " " の中に入るので、空白を含むパスを囲む " を ' に替えて渡す。
+# FGNC_ARGS の最後の空白は、引数が無いときに変数が未定義になり、置き換えの式が文字のまま残るのを防ぐ
 $head = @'
 @echo off
 setlocal
 set "FGNC_BAT=%~f0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Host 'PowerShell is restricted on this PC by its administrator. FGNetCheck cannot run here.'; exit 1 }; $t = [IO.File]::ReadAllText($env:FGNC_BAT, [Text.Encoding]::UTF8); $i = $t.IndexOf('#__FGNETCHECK' + '_PS1__'); & ([ScriptBlock]::Create($t.Substring($i))) -Launcher $env:FGNC_BAT %*"
+set "FGNC_ARGS=%* "
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Host 'PowerShell is restricted on this PC by its administrator. FGNetCheck cannot run here.'; exit 1 }; $t = [IO.File]::ReadAllText($env:FGNC_BAT, [Text.Encoding]::UTF8); $i = $t.IndexOf('#__FGNETCHECK' + '_PS1__'); & ([ScriptBlock]::Create($t.Substring($i))) -Launcher $env:FGNC_BAT %FGNC_ARGS:"='%"
 if errorlevel 1 pause
 exit /b
 '@

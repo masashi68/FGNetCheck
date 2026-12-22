@@ -20,7 +20,9 @@ param(
     [string]$Measure = 'Short',
     # 管理者で起動し直すときに、起動した人の SID を渡す（自分で指定するものではない）
     [ValidatePattern('^S-1-\d+(-\d+)+$')]
-    [string]$UserSid
+    [string]$UserSid,
+    # 管理者で起動し直すときに、-BackupFile を引き継ぐ（自分で指定するものではない）
+    [string]$BackupFile64
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,17 +53,38 @@ function Test-OtherUser([string]$startedBy, [string]$current) {
 }
 $OtherUser = Test-OtherUser $UserSid $CurrentSid
 
+# 起動し直すときの引数。パスは空白や & や引用符を含むことがあり、cmd と PowerShell の両方を通ると壊れるので、
+# Base64 にして渡す
+function Get-RelaunchArgs([string]$mode, [string]$sid, [string]$backup) {
+    $text = "-Mode $mode -UserSid $sid"
+    if ($backup) { $text += ' -BackupFile64 ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($backup)) }
+    $text
+}
+function ConvertFrom-PathArg([string]$text) {
+    [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($text))
+}
+function Get-FullPath([string]$path, [string]$folder) {
+    [IO.Path]::GetFullPath([IO.Path]::Combine($folder, $path))
+}
+if ($BackupFile64) {
+    $BackupFile = ConvertFrom-PathArg $BackupFile64
+} elseif ($BackupFile) {
+    # 昇格すると作業フォルダーが変わるため、先に完全なパスにする。
+    # bat から動くときの $PWD は、フォルダー名に [ ] があると別の場所になるので使わない
+    $startDir = if ($Launcher) { [Environment]::CurrentDirectory } else { $PWD.ProviderPath }
+    $BackupFile = Get-FullPath $BackupFile $startDir
+}
+
 # 変更する可能性があるモードは管理者で起動し直す
 if ($Mode -in @('Menu', 'Apply', 'Restore') -and -not (Test-Admin)) {
     try {
+        $relaunch = Get-RelaunchArgs $Mode $CurrentSid $BackupFile
         # 作業フォルダーの名前に [ ] があると Start-Process が失敗するので、必ずある場所を指定する
         if ($Launcher) {
             # bat の中身は一時ファイルに書き出さず、bat を管理者で起動し直す
-            Start-Process -FilePath $Launcher -Verb RunAs -WorkingDirectory $env:SystemRoot -ArgumentList "-Mode $Mode -UserSid $CurrentSid"
+            Start-Process -FilePath $Launcher -Verb RunAs -WorkingDirectory $env:SystemRoot -ArgumentList $relaunch
         } else {
-            $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $Mode -UserSid $CurrentSid"
-            if ($BackupFile) { $argList += " -BackupFile `"$BackupFile`"" }
-            Start-Process powershell.exe -Verb RunAs -WorkingDirectory $env:SystemRoot -ArgumentList $argList
+            Start-Process powershell.exe -Verb RunAs -WorkingDirectory $env:SystemRoot -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $relaunch"
         }
     } catch {
         Write-Host '管理者として起動できませんでした。「はい」を選んでください。' -ForegroundColor Red
