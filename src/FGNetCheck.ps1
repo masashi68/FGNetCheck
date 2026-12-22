@@ -566,6 +566,15 @@ function Get-CongestionNote([int]$build, [string]$value) {
     New-Note '情報' "TCP の輻輳制御が既定の CUBIC ではありません（今の値: $value）。" 'Windows 10 では、このツールが使う方法でこの値を変えられないため、変更の対象にしていません。'
 }
 
+# GPU ドライバーの更新の案内。製品名ではなく、PCI のメーカー番号で見分ける。
+# 仮想ディスプレイや USB の画面アダプターなど、当てはまらないものは $null（案内しない）
+function Get-GpuDriverFix([string]$pnpId) {
+    # PC メーカーのページの版は GPU メーカーより古いことが多く、入れると戻ってしまう
+    if ($pnpId -match '^PCI\\VEN_(10DE|1002)&') { return 'NVIDIA / AMD の公式サイト（または NVIDIA App / AMD Software）から最新版を入れてください。PC メーカーのページの版は古いことが多いです。' }
+    if ($pnpId -match '^PCI\\VEN_8086&') { return 'Intel の古い世代の内蔵 GPU は更新が止まっていることがあります。Intel の公式サイトで、その CPU 向けの最新版がこれより新しいか確かめてください。' }
+    return $null
+}
+
 function Show-Advice {
     Write-Host ''
     Write-Host '■ 手作業で確かめてほしいこと（ツールは変えません）' -ForegroundColor Cyan
@@ -646,16 +655,11 @@ function Show-Advice {
     $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
     foreach ($g in $gpus) {
         # ドライバーの古さ。300 日を超えたら更新を勧める
-        if ($g.DriverDate) {
+        $fix = Get-GpuDriverFix $g.PNPDeviceID
+        if ($fix -and $g.DriverDate) {
             $days = [int]((Get-Date) - $g.DriverDate).TotalDays
             $when = $g.DriverDate.ToString('yyyy-MM-dd')
             if ($days -gt 300) {
-                # PC メーカーのページの版は GPU メーカーより古いことが多く、入れると戻ってしまう
-                if ($g.Name -match 'NVIDIA|AMD|Radeon') {
-                    $fix = 'NVIDIA / AMD の公式サイト（または NVIDIA App / AMD Software）から最新版を入れてください。PC メーカーのページの版は古いことが多いです。'
-                } else {
-                    $fix = 'Intel の古い世代の内蔵 GPU は更新が止まっていることがあります。Intel の公式サイトで、その CPU 向けの最新版がこれより新しいか確かめてください。'
-                }
                 Write-Check '注意' "$($g.Name) のドライバーが古めです（$when、約 $days 日前、版 $($g.DriverVersion)）。" $fix
             } else {
                 Write-Check 'OK' "$($g.Name) のドライバー: $when"

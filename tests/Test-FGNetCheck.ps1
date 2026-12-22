@@ -229,6 +229,16 @@ foreach ($c in $cases) {
     Assert ($r -is [bool] -and $r -eq $c[2]) "$($c[0]) = $($c[1]) ($($c[1].GetType().Name)) は $(if ($c[2]) { '戻す' } else { '残す' })" "$r"
 }
 
+# ---- GPU ドライバーの案内 ----
+Write-Host 'GPU ドライバーの案内'
+. (Get-FunctionText @('Get-GpuDriverFix'))
+Assert ((Get-GpuDriverFix 'PCI\VEN_10DE&DEV_2191&SUBSYS_00000000&REV_A1\4&0&0&0008') -like 'NVIDIA / AMD*') 'NVIDIA'
+Assert ((Get-GpuDriverFix 'PCI\VEN_1002&DEV_73BF&SUBSYS_00000000&REV_C1\6&0&0&0') -like 'NVIDIA / AMD*') 'AMD'
+Assert ((Get-GpuDriverFix 'PCI\VEN_8086&DEV_9BC4&SUBSYS_00000000&REV_05\3&0&0&10') -like 'Intel*') 'Intel'
+foreach ($id in @('ROOT\DISPLAY\0000', 'USB\VID_17E9&PID_4307\1', 'SWD\X\Y', 'PCI\VEN_15AD&DEV_0405&SUBSYS_0&REV_00\3&0', '')) {
+    Assert ($null -eq (Get-GpuDriverFix $id)) "案内しない: [$id]"
+}
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"
