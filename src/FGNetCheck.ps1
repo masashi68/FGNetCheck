@@ -1147,6 +1147,21 @@ function Format-BadTimes($rtts, $limit, $at) {
     return $text
 }
 
+# 続けて返事が無かった区間のうち、いちばん長いものの秒数（最初のロスから最後のロスまで）。
+# 前後の途切れは分からないので「少なくともこれだけ」の目安になる
+function Get-LongestLossSeconds($rtts, $at) {
+    $all = @($rtts)
+    $start = -1; $longest = 0.0
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        if ($all[$i] -ge 0) { $start = -1; continue }
+        if ($start -lt 0) { $start = $i }
+        $sec = [math]::Round($at[$i] - $at[$start], 1)
+        if ($sec -gt $longest) { $longest = $sec }
+    }
+    if ($longest -ge 1) { return [math]::Floor($longest) }
+    return $longest
+}
+
 # 測定のあいだに、このアダプターを流れた通信量を知るため
 function Get-AdapterBytes([string]$name) {
     if (-not $name) { return $null }
@@ -1158,6 +1173,16 @@ function Get-AdapterBytes([string]$name) {
 function Get-Mbps([double]$bytes, [double]$seconds) {
     if ($seconds -le 0) { return 0 }
     [math]::Round($bytes * 8 / 1000000 / $seconds, 1)
+}
+
+# 揺れ・跳ね・ロスが多いか。返事を最大 1 秒待つので、切断中は 1 秒に約 1 回しか数えられず、割合だけでは見逃す。
+# 逆に短い測定では 1 回だけで割合の基準を超えるので、1 回だけのロスや跳ねは「悪い」にしない
+function Test-PingBad($s, [double]$jitterLimit) {
+    if (-not $s) { return $false }
+    if ($s.MaxLossRun -ge 2) { return $true }
+    if ($s.LossRate -ge 0.2 -and $s.Lost -ge 2) { return $true }
+    if ($s.SpikeRate -ge 0.5 -and $s.Spikes -ge 2) { return $true }
+    return ($s.Jitter -ge $jitterLimit)
 }
 
 # 目安（厳密な基準ではない）。ロールバック方式の対戦では、平均の速さより揺れ・跳ね・ロスが効く
@@ -1180,8 +1205,8 @@ function Get-MeasureVerdict($stats, $run) {
         $notes.Add('情報: ルーターが ping に答えないので、家の中とインターネット側を分けて判定できません。')
         $gw = $null
     }
-    $gwBad = $gw -and ($gw.LossRate -ge 0.2 -or $gw.Jitter -ge 3 -or $gw.SpikeRate -ge 0.5)
-    $netBad = $net -and ($net.LossRate -ge 0.2 -or $net.Jitter -ge 5 -or $net.SpikeRate -ge 0.5)
+    $gwBad = Test-PingBad $gw 3
+    $netBad = Test-PingBad $net 5
 
     # インターネット側の跳ね・ロスのうち、同じ瞬間（前後 1 回を含む）にルーターでも起きていた割合
     $overlap = $null
@@ -1209,6 +1234,10 @@ function Get-MeasureVerdict($stats, $run) {
         $notes.Add('  格闘ゲームでは、少しのロスや跳ねでも巻き戻りやカクつきが増えます。時間を変えて測り直すと、混む時間帯かどうか分かります。')
     } else {
         $notes.Add('大きな問題は見えません。')
+    }
+    if ($net -and $net.MaxLossRun -ge 2) {
+        $sec = Get-LongestLossSeconds $run.Rtt[$netAt] $run.At
+        $notes.Add("  インターネット側で、返事が $($net.MaxLossRun) 回続けて来ませんでした。通信が約 $sec 秒以上途切れた可能性があります（秒数は目安です）。")
     }
     if ($net -and -not $netBad -and ($net.Spikes -gt 0 -or $net.Lost -gt 0)) {
         $notes.Add("  インターネット側で、跳ねが $($net.Spikes) 回、ロスが $($net.Lost) 回ありました。回数が少ないので、たまたまの可能性もあります。")

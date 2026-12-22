@@ -891,6 +891,10 @@ LossRun
 =>
 'No major problems found.'
 @@
+"  インターネット側で、返事が $($net.MaxLossRun) 回続けて来ませんでした。通信が約 $sec 秒以上途切れた可能性があります（秒数は目安です）。"
+=>
+"  On the internet side, $($net.MaxLossRun) pings in a row got no reply. The connection may have dropped for about $sec second(s) or more (a rough estimate)."
+@@
 "  インターネット側で、跳ねが $($net.Spikes) 回、ロスが $($net.Lost) 回ありました。回数が少ないので、たまたまの可能性もあります。"
 =>
 "  On the internet side there were $($net.Spikes) spike(s) and $($net.Lost) lost packet(s). The numbers are small, so it may be chance."
