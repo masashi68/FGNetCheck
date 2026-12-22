@@ -903,9 +903,17 @@ LossRun
 =>
 'Your NAT keeps the same external port no matter who you connect to. This type connects easily in P2P matches.'
 @@
-"相手ごとに、外から見たアドレスやポートが変わる型の NAT（対称 NAT）です（$($a.Address):$($a.Port) と $($b.Address):$($b.Port)）。P2P の対戦で、つながらない相手が出たり、中継サーバー経由になって遅延が増えたりします。"
+"相手ごとに、外から見たアドレスやポートが変わる型の NAT（対称 NAT）です（$diff）。P2P の対戦で、つながらない相手が出たり、中継サーバー経由になって遅延が増えたりします。"
 =>
-"Your NAT changes the external address or port for each destination (symmetric NAT) ($($a.Address):$($a.Port) and $($b.Address):$($b.Port)). In P2P matches, some opponents may not connect, or the match may go through a relay server with more latency."
+"Your NAT changes the external address or port for each destination (symmetric NAT) ($diff). In P2P matches, some opponents may not connect, or the match may go through a relay server with more latency."
+@@
+"ポートは $($a.Port) と $($b.Port)"
+=>
+"ports $($a.Port) and $($b.Port)"
+@@
+'アドレスも違います'
+=>
+'the address differs too'
 @@
 'ルーターが 2 台重なっているなら、1 台をブリッジ（アクセスポイント）モードにしてください。集合住宅の共有回線、モバイル回線、VPN ではこの型になりやすく、その場合は PC 側では直せません。'
 =>

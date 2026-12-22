@@ -74,6 +74,21 @@ Assert ($v -like '注意: ルーターまでの区間で*同じタイミング*�
 $v = Get-SampleVerdict 1689 @{} @{ 800 = -1; 801 = -1 }
 Assert ($v -like '情報: ルーターあての ping だけ*' -and $v -notlike '*途切れた*') 'ルーターだけの連続ロスは情報どまり' $v
 
+# ---- NAT の型の表示 ----
+Write-Host 'NAT の型の表示'
+. (Get-FunctionText @('New-Note', 'Get-NatTypeNote'))
+function New-Mapping([string]$address, [int]$port) { [pscustomobject]@{ Address = $address; Port = $port } }
+$n = Get-NatTypeNote (New-Mapping '203.0.113.5' 40000) (New-Mapping '203.0.113.5' 40000)
+Assert ($n.Level -eq 'OK') '同じアドレスとポートなら OK' $n.Text
+$n = Get-NatTypeNote (New-Mapping '203.0.113.5' 40000) (New-Mapping '203.0.113.5' 40001)
+Assert ($n.Level -eq '注意' -and $n.Text -like '*40000 と 40001*') 'ポートだけ違えば 2 つのポートを出す' $n.Text
+Assert ("$($n.Text) $($n.Fix)" -notmatch '\d+\.\d+\.\d+\.\d+') 'ポートだけ違うとき、アドレスを出さない' $n.Text
+$n = Get-NatTypeNote (New-Mapping '203.0.113.5' 40000) (New-Mapping '198.51.100.7' 40001)
+Assert ($n.Level -eq '注意' -and $n.Text -like '*アドレスも違います*') 'アドレスも違えば、違うことだけを出す' $n.Text
+Assert ("$($n.Text) $($n.Fix)" -notmatch '\d+\.\d+\.\d+\.\d+') 'アドレスも違うとき、アドレスを出さない' $n.Text
+$inText = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $x.Extent.Text -match '\$[ab]\.Address' }, $true))
+Assert ($inText.Count -eq 0) '外から見たアドレスを埋め込む文字列が本体に無い' "$($inText.Count) か所"
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"

@@ -1332,6 +1332,18 @@ function New-Note([string]$level, [string]$text, [string]$fix) {
     [pscustomobject]@{ Level = $level; Text = $text; Fix = $fix }
 }
 
+# 2 つの相手から見えた自分のアドレスとポートを比べて、NAT の型を伝える。
+# 外から見たアドレス（グローバル IP）は、画面にもログにも出さない。結果を人に見せることがあるため
+function Get-NatTypeNote($a, $b) {
+    $sameAddress = $a.Address -eq $b.Address
+    if ($sameAddress -and $a.Port -eq $b.Port) {
+        return (New-Note 'OK' '相手が変わっても、外から見たポートが変わらない型の NAT です。P2P の対戦でつながりやすい型です。')
+    }
+    $diff = if ($sameAddress) { "ポートは $($a.Port) と $($b.Port)" } else { 'アドレスも違います' }
+    New-Note '注意' "相手ごとに、外から見たアドレスやポートが変わる型の NAT（対称 NAT）です（$diff）。P2P の対戦で、つながらない相手が出たり、中継サーバー経由になって遅延が増えたりします。" `
+        'ルーターが 2 台重なっているなら、1 台をブリッジ（アクセスポイント）モードにしてください。集合住宅の共有回線、モバイル回線、VPN ではこの型になりやすく、その場合は PC 側では直せません。'
+}
+
 function Get-NatReport {
     $out = New-Object System.Collections.Generic.List[object]
     $a = $null; $b = $null
@@ -1345,12 +1357,7 @@ function Get-NatReport {
     } catch { } finally { if ($udp) { $udp.Close() } }
 
     if ($a -and $b) {
-        if ($a.Address -eq $b.Address -and $a.Port -eq $b.Port) {
-            $out.Add((New-Note 'OK' '相手が変わっても、外から見たポートが変わらない型の NAT です。P2P の対戦でつながりやすい型です。'))
-        } else {
-            $out.Add((New-Note '注意' "相手ごとに、外から見たアドレスやポートが変わる型の NAT（対称 NAT）です（$($a.Address):$($a.Port) と $($b.Address):$($b.Port)）。P2P の対戦で、つながらない相手が出たり、中継サーバー経由になって遅延が増えたりします。" `
-                'ルーターが 2 台重なっているなら、1 台をブリッジ（アクセスポイント）モードにしてください。集合住宅の共有回線、モバイル回線、VPN ではこの型になりやすく、その場合は PC 側では直せません。'))
-        }
+        $out.Add((Get-NatTypeNote $a $b))
     } elseif ($a -or $b) {
         $out.Add((New-Note '情報' '確認用のサーバーの片方からしか返事がなく、NAT の型は判定できませんでした。'))
     } else {
