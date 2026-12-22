@@ -89,6 +89,7 @@ FGNetCheck  PC settings check for fighting games  Guide
   - Network adapter power saving (Energy-Efficient Ethernet and so on): off
   - Network settings changed by other tools: back to the Windows defaults (LSO, RSC,
     congestion control and so on)
+    Congestion control is changed on Windows 11 only. On Windows 10 the diagnosis shows the value.
     These are TCP settings. Most games use UDP during a match, so match latency does not change.
     They put downloads and other traffic back to the original state.
   - The plugged-in power plan (PCI Express and USB power saving off, CPU allowed up to 100%)

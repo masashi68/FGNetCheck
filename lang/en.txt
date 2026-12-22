@@ -335,6 +335,14 @@ Status
 =>
 'No network control software from the PC maker was found.'
 @@
+"TCP の輻輳制御が既定の CUBIC ではありません（今の値: $value）。"
+=>
+"TCP congestion control is not the default CUBIC (current value: $value)."
+@@
+'Windows 10 では、このツールが使う方法でこの値を変えられないため、変更の対象にしていません。'
+=>
+'On Windows 10 this value cannot be changed by the method this tool uses, so the tool does not try to change it.'
+@@
 'NVIDIA / AMD の公式サイト（または NVIDIA App / AMD Software）から最新版を入れてください。PC メーカーのページの版は古いことが多いです。'
 =>
 'Install the latest version from the official NVIDIA / AMD site (or NVIDIA App / AMD Software). The version on the PC maker page is often old.'

@@ -89,6 +89,27 @@ Assert ("$($n.Text) $($n.Fix)" -notmatch '\d+\.\d+\.\d+\.\d+') 'アドレスも�
 $inText = @($ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $x.Extent.Text -match '\$[ab]\.Address' }, $true))
 Assert ($inText.Count -eq 0) '外から見たアドレスを埋め込む文字列が本体に無い' "$($inText.Count) か所"
 
+# ---- 設定の一覧 ----
+Write-Host '設定の一覧'
+. (Get-FunctionText @('Get-Settings', 'Get-CongestionNote'))
+$Win11Build = 22000
+$GpuKey = 'HKLM:\SOFTWARE\NoSuchKey_FGNetCheckTest'
+$testBuild = 22631
+# PC を調べる関数は、決まった答えを返すものに置き換える
+function Get-WindowsBuild { $testBuild }
+function Get-TargetAdapters { }
+function Get-ActivePlan { [pscustomobject]@{ Guid = '381b4222-f694-41f0-9685-ff5bb260df2e'; Name = 'バランス' } }
+$ids = @(Get-Settings | ForEach-Object { $_.Id })
+Assert ($ids -contains 'tcp|CongestionProvider') 'Windows 11 では輻輳制御が対象' ($ids -join ', ')
+$testBuild = 19045
+$ids10 = @(Get-Settings | ForEach-Object { $_.Id })
+Assert ($ids10 -notcontains 'tcp|CongestionProvider') 'Windows 10 では輻輳制御が対象外' ($ids10 -join ', ')
+Assert ($ids10 -contains 'tcp|InitialRtoMs' -and $ids10.Count -eq $ids.Count - 1) 'Windows 10 でも、ほかの項目は変わらない' ($ids10 -join ', ')
+$testBuild = 22631
+$n = Get-CongestionNote 19045 'CTCP'
+Assert ($n.Level -eq '情報' -and $n.Text -like '*CTCP*') 'Windows 10 で CUBIC 以外なら情報を出す' $n.Text
+Assert ($null -eq (Get-CongestionNote 19045 'CUBIC') -and $null -eq (Get-CongestionNote 19045 '') -and $null -eq (Get-CongestionNote 22631 'CTCP')) 'CUBIC・読めない・Windows 11 では情報を出さない'
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"

@@ -139,6 +139,13 @@ try {
 } catch { }
 $EfficiencyOverlay = '961cc777-2547-4f9d-8174-7d86181b8a7a'
 
+# Windows 11 の最初のビルド
+$Win11Build = 22000
+
+function Get-WindowsBuild {
+    [Environment]::OSVersion.Version.Build
+}
+
 function Get-ActivePlan {
     $o = (cmd /c 'powercfg /getactivescheme') -join ' '
     if ($o -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*\((.+)\)') {
@@ -243,10 +250,13 @@ function Get-Settings {
         Id = 'rsc'; Group = 'B'; Label = '受信セグメントの結合 (RSC)'; Target = 'Windows 全体'
         Kind = 'rsc'; Want = 'Enabled'; WantText = 'Enabled (既定)'; OkMode = 'eq'
     })
-    $list.Add([pscustomobject]@{
-        Id = 'tcp|CongestionProvider'; Group = 'B'; Label = '輻輳制御'; Target = 'TCP (Internet)'
-        Kind = 'tcp'; Prop = 'CongestionProvider'; Want = 'CUBIC'; WantText = 'CUBIC (既定)'; OkMode = 'eq'
-    })
+    # Windows 10 の Set-NetTCPSetting では読み取り専用なので、直す対象にしない（診断で今の値を知らせる）
+    if ((Get-WindowsBuild) -ge $Win11Build) {
+        $list.Add([pscustomobject]@{
+            Id = 'tcp|CongestionProvider'; Group = 'B'; Label = '輻輳制御'; Target = 'TCP (Internet)'
+            Kind = 'tcp'; Prop = 'CongestionProvider'; Want = 'CUBIC'; WantText = 'CUBIC (既定)'; OkMode = 'eq'
+        })
+    }
     $list.Add([pscustomobject]@{
         Id = 'tcp|InitialRtoMs'; Group = 'B'; Label = '最初の再送までの待ち (ms)'; Target = 'TCP (Internet)'
         Kind = 'tcp'; Prop = 'InitialRtoMs'; Want = '1000'; WantText = '1000 以下 (既定 1000)'; OkMode = 'le'
@@ -522,6 +532,12 @@ function Write-Check([string]$level, [string]$text, [string]$fix) {
 }
 
 # ② 自動では変えず、やり方を案内するもの
+# 輻輳制御を直せない Windows 10 で、既定と違うときだけ知らせる。読めないとき（空）は何も言わない
+function Get-CongestionNote([int]$build, [string]$value) {
+    if ($build -ge $Win11Build -or -not $value -or $value -eq 'CUBIC') { return $null }
+    New-Note '情報' "TCP の輻輳制御が既定の CUBIC ではありません（今の値: $value）。" 'Windows 10 では、このツールが使う方法でこの値を変えられないため、変更の対象にしていません。'
+}
+
 function Show-Advice {
     Write-Host ''
     Write-Host '■ 手作業で確かめてほしいこと（ツールは変えません）' -ForegroundColor Cyan
@@ -594,6 +610,10 @@ function Show-Advice {
     } else {
         Write-Check 'OK' 'メーカーの通信制御ソフトは見つかりません。'
     }
+
+    $tcp = Get-NetTCPSetting -SettingName Internet -ErrorAction SilentlyContinue
+    $cc = Get-CongestionNote (Get-WindowsBuild) "$($tcp.CongestionProvider)"
+    if ($cc) { Write-Check $cc.Level $cc.Text $cc.Fix }
 
     $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
     foreach ($g in $gpus) {
