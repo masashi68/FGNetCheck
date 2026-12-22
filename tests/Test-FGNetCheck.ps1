@@ -152,6 +152,69 @@ Assert ($other -notcontains 'reg|GameMode' -and $other -notcontains 'mouse|Accel
 Assert ((Test-UserRecord ([pscustomobject]@{ Kind = 'mouse' })) -and (Test-UserRecord ([pscustomobject]@{ Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\GameBar' }))) 'E の記録を見分ける'
 Assert (-not (Test-UserRecord ([pscustomobject]@{ Kind = 'regraw'; Path = 'HKLM:\SYSTEM\x' })) -and -not (Test-UserRecord ([pscustomobject]@{ Kind = 'pcfg' }))) 'E ではない記録は残す'
 
+# ---- 復元 ----
+Write-Host '復元'
+. (Get-FunctionText @('Get-BackupFiles', 'Read-BackupRecords', 'Get-RecordKey', 'Select-FirstRecords', 'Invoke-Restore', 'Format-Val'))
+# 画面の質問には用意した答えを返し、設定を変える関数は、渡された記録を覚えるだけのものに置き換える
+$answers = New-Object System.Collections.Generic.Queue[string]
+function Read-Host([string]$prompt) { $answers.Dequeue() }
+function Invoke-Change($records, [string]$field) { $script:changed = @($records); $script:changedField = $field }
+function Invoke-TestRestore([string[]]$reply) {
+    $script:changed = $null; $script:changedField = $null
+    $answers.Clear(); foreach ($r in $reply) { $answers.Enqueue($r) }
+    (Invoke-Restore 6>&1 | Out-String)
+}
+function New-Record([string]$id, [string]$kind, $old, [string]$scheme, [string]$path) {
+    [pscustomobject]@{ Id = $id; Kind = $kind; Label = $id; Target = 'テスト'; Scheme = $(if ($scheme) { $scheme }); Path = $(if ($path) { $path }); Old = $old; New = '0' }
+}
+$BackupFile = ''
+$OtherUser = $false
+$BackupDir = Join-Path ([IO.Path]::GetTempPath()) ('FGNetCheckTest_' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $BackupDir | Out-Null
+try {
+    # 12 件。1 件目がいちばん古い。pcfg|ASPM は 3 件目から別のプランでも記録される
+    for ($i = 1; $i -le 12; $i++) {
+        $rec = @(New-Record 'tcp|InitialRtoMs' 'tcp' "$(3000 + $i)")
+        $rec += New-Record 'pcfg|ASPM' 'pcfg' "$(10 + $i)" 'plan-a'
+        if ($i -ge 3) { $rec += New-Record 'pcfg|ASPM' 'pcfg' "$(20 + $i)" 'plan-b' }
+        if ($i -ge 5) { $rec += New-Record 'reg|GameMode' 'reg' '0' '' 'HKCU:\Software\Microsoft\GameBar' }
+        if ($i -eq 7) { $rec += New-Record 'regraw||TdrLevel' 'regraw' '0' '' 'HKLM:\x' }
+        ConvertTo-Json -InputObject @($rec) -Depth 3 | Set-Content -Path (Join-Path $BackupDir ('backup_202601{0:00}_120000.json' -f $i)) -Encoding UTF8
+    }
+    function Get-Old([string]$id, [string]$scheme) { @($script:changed | Where-Object { $_.Id -eq $id -and "$($_.Scheme)" -eq $scheme } | ForEach-Object { $_.Old }) -join ',' }
+
+    $o = Invoke-TestRestore @('', 'y')
+    Assert ((Get-Old 'tcp|InitialRtoMs' '') -eq '3012' -and $script:changedField -eq 'Old') 'Enter だけなら、いちばん新しいもの' $o
+    Assert ($o -like '*12. backup_20260101_120000.json*') '一覧に 12 件すべて出る' $o
+    $o = Invoke-TestRestore @('12', 'y')
+    Assert ((Get-Old 'tcp|InitialRtoMs' '') -eq '3001' -and $script:changed.Count -eq 2) 'いちばん古い 12 番を選べる' $o
+    $o = Invoke-TestRestore @('13')
+    Assert ($null -eq $script:changed) '範囲外の番号では何もしない' $o
+
+    $o = Invoke-TestRestore @('0', 'y')
+    Assert ((Get-Old 'tcp|InitialRtoMs' '') -eq '3001') '最初の状態: 複数回変わった設定は、いちばん古い値' $o
+    Assert ((Get-Old 'pcfg|ASPM' 'plan-a') -eq '11' -and (Get-Old 'pcfg|ASPM' 'plan-b') -eq '23') '最初の状態: 2 つの電源プランが混ざらない' $o
+    Assert ((Get-Old 'regraw||TdrLevel' '') -eq '0' -and $script:changed.Count -eq 5) '最初の状態: 途中の 1 件だけにある設定も集める' $o
+    Assert ($o -like '*pcfg|ASPM: 11*pcfg|ASPM: 23*') '最初の状態: 戻す内容を先に一覧で示す' $o
+    $o = Invoke-TestRestore @('0', 'n')
+    Assert ($null -eq $script:changed) 'n なら何もしない' $o
+
+    $OtherUser = $true
+    $o = Invoke-TestRestore @('0', 'y')
+    $OtherUser = $false
+    Assert ($script:changed.Count -eq 4 -and (Get-Old 'reg|GameMode' '') -eq '' -and $o -like '*ゲームモードとマウスの設定は戻しません*') '別の人なら E の記録を飛ばして知らせる' $o
+
+    foreach ($bad in @('[ { "Id": "tcp|x", ', '', '[]', '{ "a": 1 }')) {
+        Set-Content -Path (Join-Path $BackupDir 'backup_20260106_120000.json') -Value $bad -Encoding UTF8
+        $o = Invoke-TestRestore @('0', 'y')
+        Assert ($null -eq $script:changed -and $o -like '*backup_20260106_120000.json*中止しました*') "壊れた JSON ($bad) は、ファイル名を示して中止" $o
+    }
+    $o = Invoke-TestRestore @('', 'y')
+    Assert ((Get-Old 'tcp|InitialRtoMs' '') -eq '3012') '壊れたものがあっても、選んだ 1 件は戻せる' $o
+} finally {
+    Remove-Item -Path $BackupDir -Recurse -Force
+}
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"

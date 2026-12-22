@@ -78,11 +78,13 @@ FGNetCheck  PC settings check for fighting games  Guide
 ## When you want to restore
   1. Start FGNetCheck.bat, type 3 and press Enter.
   2. A list of saved dates and times appears. Press Enter to restore the newest one.
-     To go back to an earlier state, type its number.
+     To go back to an earlier one, type its number.
+     To go back in one step to the state before you used this tool, type 0
+     (Restore the first state).
   3. When the values to restore are listed, type y and press Enter.
 
-  If you applied the recommended settings several times, restoring from the newest
-  to the oldest brings you back to the first state.
+  0 reads all the backups that remain and restores the oldest value of each setting.
+  If you deleted files from the backup folder, those values cannot be restored.
 
 
 ## What "Apply the recommended settings" (menu 2) changes

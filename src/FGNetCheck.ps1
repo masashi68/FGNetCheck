@@ -973,7 +973,7 @@ function Invoke-Change($records, [string]$field) {
             Set-Value $r $r.$field
             if ($r.Kind -in @('adv', 'pm', 'lso')) { $restart[$r.Guid] = $true }
         } catch {
-            $failed[$r.Id] = $_.Exception.Message
+            $failed[(Get-RecordKey $r)] = $_.Exception.Message
         }
     }
     foreach ($g in @($restart.Keys)) {
@@ -989,8 +989,9 @@ function Invoke-Change($records, [string]$field) {
     foreach ($r in $records) {
         $line = "{0} / {1}: {2} → {3}" -f $r.Target, $r.Label, (Format-Val $r.Old), (Format-Val $r.New)
         if ($field -eq 'Old') { $line = "{0} / {1}: {2} に戻す" -f $r.Target, $r.Label, (Format-Val $r.Old) }
-        if ($failed.ContainsKey($r.Id)) {
-            Write-Host "  [失敗] $line  理由: $($failed[$r.Id])" -ForegroundColor Red
+        $key = Get-RecordKey $r
+        if ($failed.ContainsKey($key)) {
+            Write-Host "  [失敗] $line  理由: $($failed[$key])" -ForegroundColor Red
             continue
         }
         $after = $null
@@ -1035,27 +1036,75 @@ function Invoke-Apply {
     Invoke-Change @($records) 'New'
 }
 
+# 新しい順。名前に日時が入っている
+function Get-BackupFiles {
+    Get-ChildItem -Path $BackupDir -Filter 'backup_*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+}
+
+# 1 件のバックアップを読む。壊れていたら、ファイル名を付けて止める
+function Read-BackupRecords([string]$path) {
+    $records = @()
+    try {
+        $raw = Get-Content -Path $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $records = @($raw | ForEach-Object { $_ })
+    } catch { $records = @() }
+    if ($records.Count -eq 0 -or @($records | Where-Object { -not $_.Id -or -not $_.Kind }).Count -gt 0) {
+        throw "バックアップを読めません（壊れている可能性があります）: $path"
+    }
+    $records
+}
+
+# 同じ設定の記録かどうかの見分け。電源プランの記録は Id が同じでも、プランごとに別の設定
+function Get-RecordKey($r) {
+    "$($r.Id)|$($r.Scheme)"
+}
+
+# 古い順に並べた記録から、設定ごとに最初に現れたものだけを集める。その Old が、ツールが触る前の値になる
+function Select-FirstRecords($records) {
+    $seen = @{}
+    foreach ($r in @($records)) {
+        $key = Get-RecordKey $r
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $r
+    }
+}
+
 function Invoke-Restore {
-    $file = $BackupFile
-    if (-not $file) {
-        $files = @(Get-ChildItem -Path $BackupDir -Filter 'backup_*.json' -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending | Select-Object -First 10)
+    $paths = @($BackupFile)
+    if (-not $BackupFile) {
+        $files = @(Get-BackupFiles)
         if ($files.Count -eq 0) { Write-Host '保存された値がありません。'; return }
         for ($i = 0; $i -lt $files.Count; $i++) { Write-Host ("  {0}. {1}" -f ($i + 1), $files[$i].Name) }
+        Write-Host '  0. 最初の状態に戻す（すべてのバックアップから、設定ごとにいちばん古い値を集めます）'
         $c = Read-Host '戻したい番号 (Enter で 1 = いちばん新しいもの)'
         if (-not $c) { $c = '1' }
         $ci = 0
-        if (-not [int]::TryParse($c, [ref]$ci) -or $ci -lt 1 -or $ci -gt $files.Count) { Write-Host '番号が違います。'; return }
-        $file = $files[$ci - 1].FullName
+        if (-not [int]::TryParse($c, [ref]$ci) -or $ci -lt 0 -or $ci -gt $files.Count) { Write-Host '番号が違います。'; return }
+        if ($ci -eq 0) {
+            $paths = @($files | Sort-Object Name | ForEach-Object { $_.FullName })
+        } else {
+            $paths = @($files[$ci - 1].FullName)
+        }
     }
-    $raw = Get-Content -Path $file -Raw -Encoding UTF8 | ConvertFrom-Json
-    $records = @($raw | ForEach-Object { $_ })
+    try {
+        $records = @(foreach ($p in $paths) { Read-BackupRecords $p })
+    } catch {
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        Write-Host '中止しました。'
+        return
+    }
+    $records = @(Select-FirstRecords $records)
     if ($OtherUser -and @($records | Where-Object { Test-UserRecord $_ }).Count -gt 0) {
         $records = @($records | Where-Object { -not (Test-UserRecord $_) })
         Write-Host 'ゲームモードとマウスの設定は戻しません。起動した人とは別の管理者アカウントで動いているためです。' -ForegroundColor Yellow
     }
     if ($records.Count -eq 0) { Write-Host '戻せる値がありません。'; return }
-    Write-Host "$file の値に戻します:"
+    if ($paths.Count -gt 1) {
+        Write-Host "最初の状態に戻します（バックアップ $($paths.Count) 件から集めた値）:"
+    } else {
+        Write-Host "$($paths[0]) の値に戻します:"
+    }
     foreach ($r in $records) { Write-Host ("  {0} / {1}: {2}" -f $r.Target, $r.Label, (Format-Val $r.Old)) }
     if ((Read-Host '進めますか？ (y/n)') -ne 'y') { Write-Host '中止しました。'; return }
     [array]::Reverse($records)

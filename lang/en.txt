@@ -767,9 +767,9 @@ Status
 =>
 "{0} / {1}: back to {2}"
 @@
-"  [失敗] $line  理由: $($failed[$r.Id])"
+"  [失敗] $line  理由: $($failed[$key])"
 =>
-"  [FAILED] $line  Reason: $($failed[$r.Id])"
+"  [FAILED] $line  Reason: $($failed[$key])"
 @@
 "  [未反映] $line  今の値: $(Format-Val $after)"
 =>
@@ -799,9 +799,17 @@ Status
 =>
 "Saved the values from before the change: $file"
 @@
+"バックアップを読めません（壊れている可能性があります）: $path"
+=>
+"Could not read the backup (it may be damaged): $path"
+@@
 '保存された値がありません。'
 =>
 'There are no saved values.'
+@@
+'  0. 最初の状態に戻す（すべてのバックアップから、設定ごとにいちばん古い値を集めます）'
+=>
+'  0. Restore the first state (collects the oldest value of each setting from all backups)'
 @@
 '戻したい番号 (Enter で 1 = いちばん新しいもの)'
 =>
@@ -819,9 +827,13 @@ Status
 =>
 'There is nothing to restore.'
 @@
-"$file の値に戻します:"
+"最初の状態に戻します（バックアップ $($paths.Count) 件から集めた値）:"
 =>
-"Restoring the values from ${file}:"
+"Restoring the first state (values collected from $($paths.Count) backups):"
+@@
+"$($paths[0]) の値に戻します:"
+=>
+"Restoring the values from $($paths[0]):"
 @@
 'ルーター'
 =>
