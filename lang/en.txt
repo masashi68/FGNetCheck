@@ -231,6 +231,14 @@ Status
 =>
 '  These items put downloads, browsing and other traffic back to the state before another tool changed it.'
 @@
+'※ゲームモードとマウスの設定は、対象から外しました。起動した人とは別の管理者アカウントで動いていて、その人の設定を変えられないためです。'
+=>
+'* Game Mode and the mouse setting were left out. The tool is running under a different administrator account from the person who started it, so it cannot change that person''s settings.'
+@@
+'  直したいときは、起動した人のアカウントで Windows の設定画面から変えてください（設定 → ゲーム → ゲーム モード、マウスの「ポインターの精度を高める」）。'
+=>
+'  To change them, use the Windows settings while signed in as that person (Settings > Gaming > Game Mode, and "Enhance pointer precision" for the mouse).'
+@@
 '注意'
 =>
 'WARN'
@@ -802,6 +810,14 @@ Status
 '番号が違います。'
 =>
 'That number is not valid.'
+@@
+'ゲームモードとマウスの設定は戻しません。起動した人とは別の管理者アカウントで動いているためです。'
+=>
+'Game Mode and the mouse setting will not be restored, because the tool is running under a different administrator account from the person who started it.'
+@@
+'戻せる値がありません。'
+=>
+'There is nothing to restore.'
 @@
 "$file の値に戻します:"
 =>

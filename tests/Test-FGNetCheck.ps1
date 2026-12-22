@@ -135,6 +135,23 @@ foreach ($name in @('Get-NetAdapterPowerManagement', 'Get-NetAdapterLso', 'Get-N
 function Show-Preference { [CmdletBinding()] param([string]$Name, [switch]$NoRestart) "$ErrorActionPreference $NoRestart" }
 Assert ((Invoke-NoRestart 'Show-Preference' @{ Name = 'x' }) -eq 'Stop True') 'Invoke-NoRestart が ErrorAction Stop を渡す'
 
+# ---- 別のアカウントでの昇格 ----
+Write-Host '別のアカウントでの昇格'
+. (Get-FunctionText @('Test-OtherUser', 'Test-UserRecord'))
+$me = 'S-1-5-21-1-2-3-1001'
+Assert (-not (Test-OtherUser '' $me)) 'SID が渡されなければ同じ人とみなす'
+Assert (-not (Test-OtherUser $me $me)) '同じ SID なら同じ人'
+Assert (Test-OtherUser 'S-1-5-21-1-2-3-1002' $me) '違う SID なら別の人'
+$OtherUser = $false
+$same = @(Get-Settings | ForEach-Object { $_.Id })
+$OtherUser = $true
+$other = @(Get-Settings | ForEach-Object { $_.Id })
+$OtherUser = $false
+Assert ($same -contains 'reg|GameMode' -and $same -contains 'mouse|Acceleration') '同じ人なら E が対象' ($same -join ', ')
+Assert ($other -notcontains 'reg|GameMode' -and $other -notcontains 'mouse|Acceleration' -and $other.Count -eq $same.Count - 2) '別の人なら E だけが対象外' ($other -join ', ')
+Assert ((Test-UserRecord ([pscustomobject]@{ Kind = 'mouse' })) -and (Test-UserRecord ([pscustomobject]@{ Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\GameBar' }))) 'E の記録を見分ける'
+Assert (-not (Test-UserRecord ([pscustomobject]@{ Kind = 'regraw'; Path = 'HKLM:\SYSTEM\x' })) -and -not (Test-UserRecord ([pscustomobject]@{ Kind = 'pcfg' }))) 'E ではない記録は残す'
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"

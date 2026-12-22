@@ -17,7 +17,10 @@ param(
     [string]$Launcher,
     # -Mode Measure のときの測り方。メニューから選んだときは画面で尋ねる
     [ValidateSet('Short', 'Long')]
-    [string]$Measure = 'Short'
+    [string]$Measure = 'Short',
+    # 管理者で起動し直すときに、起動した人の SID を渡す（自分で指定するものではない）
+    [ValidatePattern('^S-1-\d+(-\d+)+$')]
+    [string]$UserSid
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,14 +43,22 @@ function Test-Admin {
     (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# 標準ユーザーが別の管理者アカウントで昇格すると、HKCU とマウスの設定は管理者側のものになる。
+# そのとき、起動した人のつもりで別の人の設定を変えないようにする。SID が渡されていなければ同じ人とみなす
+$CurrentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+function Test-OtherUser([string]$startedBy, [string]$current) {
+    [bool]($startedBy -and $startedBy -ne $current)
+}
+$OtherUser = Test-OtherUser $UserSid $CurrentSid
+
 # 変更する可能性があるモードは管理者で起動し直す
 if ($Mode -in @('Menu', 'Apply', 'Restore') -and -not (Test-Admin)) {
     try {
         if ($Launcher) {
             # bat の中身は一時ファイルに書き出さず、bat を管理者で起動し直す
-            Start-Process -FilePath $Launcher -Verb RunAs -ArgumentList "-Mode $Mode"
+            Start-Process -FilePath $Launcher -Verb RunAs -ArgumentList "-Mode $Mode -UserSid $CurrentSid"
         } else {
-            $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $Mode"
+            $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $Mode -UserSid $CurrentSid"
             if ($BackupFile) { $argList += " -BackupFile `"$BackupFile`"" }
             Start-Process powershell.exe -Verb RunAs -ArgumentList $argList
         }
@@ -283,19 +294,21 @@ function Get-Settings {
         })
     }
 
-    # E: ゲームモード（値が無いときはオン扱い。0 のときだけ直す）
-    # 管理者に昇格しても同じアカウントなら HKCU は本人のもの
-    $list.Add([pscustomobject]@{
-        Id = 'reg|GameMode'; Group = 'E'; Label = 'ゲームモード'; Target = 'このユーザー'
-        Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'
-        Want = '1'; WantText = '1 (オン。未設定もオン)'; OkMode = 'notZero'
-    })
+    # E: ユーザーごとの設定。別のアカウントで昇格しているときは、本人のものではないので外す
+    if (-not $OtherUser) {
+        # E: ゲームモード（値が無いときはオン扱い。0 のときだけ直す）
+        $list.Add([pscustomobject]@{
+            Id = 'reg|GameMode'; Group = 'E'; Label = 'ゲームモード'; Target = 'このユーザー'
+            Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'
+            Want = '1'; WantText = '1 (オン。未設定もオン)'; OkMode = 'notZero'
+        })
 
-    # E: ポインターの精度を高める（マウス加速）。ゲームの照準や移動量がぶれる
-    $list.Add([pscustomobject]@{
-        Id = 'mouse|Acceleration'; Group = 'E'; Label = 'ポインターの精度を高める'; Target = 'このユーザー'
-        Kind = 'mouse'; Want = '0,0,0'; WantText = 'オフ (0,0,0)'; OkMode = 'mouseOff'
-    })
+        # E: ポインターの精度を高める（マウス加速）。ゲームの照準や移動量がぶれる
+        $list.Add([pscustomobject]@{
+            Id = 'mouse|Acceleration'; Group = 'E'; Label = 'ポインターの精度を高める'; Target = 'このユーザー'
+            Kind = 'mouse'; Want = '0,0,0'; WantText = 'オフ (0,0,0)'; OkMode = 'mouseOff'
+        })
+    }
 
     # F: 最適化ツールが GPU の設定に残した値。ある値だけを並べ、消すと一覧から消える
     foreach ($sub in @('', 'Power', 'Scheduler')) {
@@ -318,6 +331,11 @@ function Get-Settings {
         }
     }
     $list
+}
+
+# ユーザーごとの設定（E）の記録か。バックアップには区分が無いので、種類と場所で見分ける
+function Test-UserRecord($r) {
+    $r.Kind -eq 'mouse' -or ($r.Kind -eq 'reg' -and "$($r.Path)" -like 'HKCU:*')
 }
 
 # DirectXUserGlobalSettings は "Key=Value;Key=Value;" の 1 本の文字列。ほかのキーは残す
@@ -519,6 +537,10 @@ function Show-Plan($state) {
     if (@($state | Where-Object { $_.Group -eq 'B' -and -not $_.Ok }).Count -gt 0) {
         Write-Host "※「$($GroupName['B'])」は TCP の設定です。対戦中の通信は多くのゲームで UDP なので、対戦の遅延は変わりません。"
         Write-Host '  ダウンロードやブラウザーなどの通信を、他のツールが変える前の状態に戻すための項目です。'
+    }
+    if ($OtherUser) {
+        Write-Host '※ゲームモードとマウスの設定は、対象から外しました。起動した人とは別の管理者アカウントで動いていて、その人の設定を変えられないためです。' -ForegroundColor Yellow
+        Write-Host '  直したいときは、起動した人のアカウントで Windows の設定画面から変えてください（設定 → ゲーム → ゲーム モード、マウスの「ポインターの精度を高める」）。'
     }
 }
 
@@ -1028,6 +1050,11 @@ function Invoke-Restore {
     }
     $raw = Get-Content -Path $file -Raw -Encoding UTF8 | ConvertFrom-Json
     $records = @($raw | ForEach-Object { $_ })
+    if ($OtherUser -and @($records | Where-Object { Test-UserRecord $_ }).Count -gt 0) {
+        $records = @($records | Where-Object { -not (Test-UserRecord $_) })
+        Write-Host 'ゲームモードとマウスの設定は戻しません。起動した人とは別の管理者アカウントで動いているためです。' -ForegroundColor Yellow
+    }
+    if ($records.Count -eq 0) { Write-Host '戻せる値がありません。'; return }
     Write-Host "$file の値に戻します:"
     foreach ($r in $records) { Write-Host ("  {0} / {1}: {2}" -f $r.Target, $r.Label, (Format-Val $r.Old)) }
     if ((Read-Host '進めますか？ (y/n)') -ne 'y') { Write-Host '中止しました。'; return }
