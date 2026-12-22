@@ -137,10 +137,13 @@ $GpuTweakNames = @(
 # GPU が固まったときの自動復旧 (TDR)。Microsoft の既定は TdrLevel=3、TdrDelay=2 秒。
 # 復旧を止める・待ちを 0 にする値だけを戻す。計算用途で待ちを長くしている設定は残す
 function Test-GpuTdrTweak([string]$name, $value) {
+    # QWord は Int32 に収まらないことがある。DWord の大きな値は負の数で返るので、符号なしに直して比べる
+    $v = [long]$value
+    if ($value -is [int] -and $v -lt 0) { $v += 4294967296 }
     switch ($name) {
-        'TdrLevel' { return ([int]$value -ne 3) }
-        'TdrDelay' { return ([int]$value -lt 2) }
-        default    { return ($name -like 'Tdr*' -and [int]$value -eq 0) }
+        'TdrLevel' { return ($v -ne 3) }
+        'TdrDelay' { return ($v -ge 0 -and $v -lt 2) }
+        default    { return ($name -like 'Tdr*' -and $v -eq 0) }
     }
 }
 

@@ -215,6 +215,20 @@ try {
     Remove-Item -Path $BackupDir -Recurse -Force
 }
 
+# ---- GPU の自動復旧 (TDR) ----
+Write-Host 'GPU の自動復旧 (TDR)'
+. (Get-FunctionText @('Test-GpuTdrTweak'))
+$cases = @(
+    @('TdrLevel', [int]0, $true), @('TdrLevel', [int]3, $false), @('TdrLevel', [long]10000000000, $true),
+    @('TdrDelay', [int]0, $true), @('TdrDelay', [int]1, $true), @('TdrDelay', [int]2, $false), @('TdrDelay', [int]60, $false),
+    @('TdrDelay', [long]10000000000, $false), @('TdrDelay', [int]-1, $false), @('TdrDelay', [long]-1, $false),
+    @('TdrDdiDelay', [int]0, $true), @('TdrDdiDelay', [long]10000000000, $false), @('HwSchMode', [int]0, $false)
+)
+foreach ($c in $cases) {
+    $r = try { Test-GpuTdrTweak $c[0] $c[1] } catch { "例外: $($_.Exception.Message)" }
+    Assert ($r -is [bool] -and $r -eq $c[2]) "$($c[0]) = $($c[1]) ($($c[1].GetType().Name)) は $(if ($c[2]) { '戻す' } else { '残す' })" "$r"
+}
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"
