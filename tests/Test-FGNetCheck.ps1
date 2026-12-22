@@ -169,7 +169,7 @@ function New-Record([string]$id, [string]$kind, $old, [string]$scheme, [string]$
 }
 $BackupFile = ''
 $OtherUser = $false
-$BackupDir = Join-Path ([IO.Path]::GetTempPath()) ('FGNetCheckTest_' + [Guid]::NewGuid().ToString('N'))
+$BackupDir = Join-Path ([IO.Path]::GetTempPath()) ('FGNetCheckTest [1] ' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $BackupDir | Out-Null
 try {
     # 12 件。1 件目がいちばん古い。pcfg|ASPM は 3 件目から別のプランでも記録される
@@ -179,7 +179,7 @@ try {
         if ($i -ge 3) { $rec += New-Record 'pcfg|ASPM' 'pcfg' "$(20 + $i)" 'plan-b' }
         if ($i -ge 5) { $rec += New-Record 'reg|GameMode' 'reg' '0' '' 'HKCU:\Software\Microsoft\GameBar' }
         if ($i -eq 7) { $rec += New-Record 'regraw||TdrLevel' 'regraw' '0' '' 'HKLM:\x' }
-        ConvertTo-Json -InputObject @($rec) -Depth 3 | Set-Content -Path (Join-Path $BackupDir ('backup_202601{0:00}_120000.json' -f $i)) -Encoding UTF8
+        ConvertTo-Json -InputObject @($rec) -Depth 3 | Set-Content -LiteralPath (Join-Path $BackupDir ('backup_202601{0:00}_120000.json' -f $i)) -Encoding UTF8
     }
     function Get-Old([string]$id, [string]$scheme) { @($script:changed | Where-Object { $_.Id -eq $id -and "$($_.Scheme)" -eq $scheme } | ForEach-Object { $_.Old }) -join ',' }
 
@@ -205,14 +205,14 @@ try {
     Assert ($script:changed.Count -eq 4 -and (Get-Old 'reg|GameMode' '') -eq '' -and $o -like '*ゲームモードとマウスの設定は戻しません*') '別の人なら E の記録を飛ばして知らせる' $o
 
     foreach ($bad in @('[ { "Id": "tcp|x", ', '', '[]', '{ "a": 1 }')) {
-        Set-Content -Path (Join-Path $BackupDir 'backup_20260106_120000.json') -Value $bad -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $BackupDir 'backup_20260106_120000.json') -Value $bad -Encoding UTF8
         $o = Invoke-TestRestore @('0', 'y')
         Assert ($null -eq $script:changed -and $o -like '*backup_20260106_120000.json*中止しました*') "壊れた JSON ($bad) は、ファイル名を示して中止" $o
     }
     $o = Invoke-TestRestore @('', 'y')
     Assert ((Get-Old 'tcp|InitialRtoMs' '') -eq '3012') '壊れたものがあっても、選んだ 1 件は戻せる' $o
 } finally {
-    Remove-Item -Path $BackupDir -Recurse -Force
+    Remove-Item -LiteralPath $BackupDir -Recurse -Force
 }
 
 # ---- GPU の自動復旧 (TDR) ----
@@ -238,6 +238,17 @@ Assert ((Get-GpuDriverFix 'PCI\VEN_8086&DEV_9BC4&SUBSYS_00000000&REV_05\3&0&0&10
 foreach ($id in @('ROOT\DISPLAY\0000', 'USB\VID_17E9&PID_4307\1', 'SWD\X\Y', 'PCI\VEN_15AD&DEV_0405&SUBSYS_0&REV_00\3&0', '')) {
     Assert ($null -eq (Get-GpuDriverFix $id)) "案内しない: [$id]"
 }
+
+# ---- [ ] を含むフォルダー ----
+# 読む側は、上の「復元」を [1] を含むフォルダーで試している。書く側と起動は、指定の有無を見る
+Write-Host '[ ] を含むフォルダー'
+foreach ($name in @('Get-Content', 'Set-Content', 'Add-Content', 'Get-ChildItem')) {
+    $calls = @($ast.FindAll($isCommand, $true) | Where-Object { $_.GetCommandName() -eq $name })
+    $bad = @($calls | Where-Object { $_.Extent.Text -notmatch ' -LiteralPath ' })
+    Assert ($calls.Count -gt 0 -and $bad.Count -eq 0) "$name は -LiteralPath を使う" "$($calls.Count) か所のうち $($bad.Count) か所に無い"
+}
+$calls = @($ast.FindAll($isCommand, $true) | Where-Object { $_.GetCommandName() -eq 'Start-Process' })
+Assert ($calls.Count -eq 2 -and @($calls | Where-Object { $_.Extent.Text -notmatch ' -WorkingDirectory ' }).Count -eq 0) 'Start-Process は作業フォルダーを指定する'
 
 # ---- ここまで ----
 Write-Host ''

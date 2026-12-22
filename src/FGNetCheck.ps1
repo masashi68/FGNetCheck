@@ -54,13 +54,14 @@ $OtherUser = Test-OtherUser $UserSid $CurrentSid
 # 変更する可能性があるモードは管理者で起動し直す
 if ($Mode -in @('Menu', 'Apply', 'Restore') -and -not (Test-Admin)) {
     try {
+        # 作業フォルダーの名前に [ ] があると Start-Process が失敗するので、必ずある場所を指定する
         if ($Launcher) {
             # bat の中身は一時ファイルに書き出さず、bat を管理者で起動し直す
-            Start-Process -FilePath $Launcher -Verb RunAs -ArgumentList "-Mode $Mode -UserSid $CurrentSid"
+            Start-Process -FilePath $Launcher -Verb RunAs -WorkingDirectory $env:SystemRoot -ArgumentList "-Mode $Mode -UserSid $CurrentSid"
         } else {
             $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Mode $Mode -UserSid $CurrentSid"
             if ($BackupFile) { $argList += " -BackupFile `"$BackupFile`"" }
-            Start-Process powershell.exe -Verb RunAs -ArgumentList $argList
+            Start-Process powershell.exe -Verb RunAs -WorkingDirectory $env:SystemRoot -ArgumentList $argList
         }
     } catch {
         Write-Host '管理者として起動できませんでした。「はい」を選んでください。' -ForegroundColor Red
@@ -1038,21 +1039,21 @@ function Invoke-Apply {
         }
     }
     # 変更より先に保存する
-    ConvertTo-Json -InputObject @($records) -Depth 3 | Set-Content -Path $file -Encoding UTF8
+    ConvertTo-Json -InputObject @($records) -Depth 3 | Set-Content -LiteralPath $file -Encoding UTF8
     Write-Host "変更前の値を保存しました: $file"
     Invoke-Change @($records) 'New'
 }
 
 # 新しい順。名前に日時が入っている
 function Get-BackupFiles {
-    Get-ChildItem -Path $BackupDir -Filter 'backup_*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+    Get-ChildItem -LiteralPath $BackupDir -Filter 'backup_*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending
 }
 
 # 1 件のバックアップを読む。壊れていたら、ファイル名を付けて止める
 function Read-BackupRecords([string]$path) {
     $records = @()
     try {
-        $raw = Get-Content -Path $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
         $records = @($raw | ForEach-Object { $_ })
     } catch { $records = @() }
     if ($records.Count -eq 0 -or @($records | Where-Object { -not $_.Id -or -not $_.Kind }).Count -gt 0) {
@@ -1554,7 +1555,7 @@ function Invoke-Measure([string]$kind) {
     Write-Host '  IPv4 over IPv6（v6プラス、transix など）の回線では、使えるポートが限られたり、ポートを開けられなかったりします。'
 
     $when = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-    Add-Content -Path $MeasureLog -Encoding UTF8 -Value ("==== $when  経路: $via  $kindName" + "`r`n" + ($log -join "`r`n"))
+    Add-Content -LiteralPath $MeasureLog -Encoding UTF8 -Value ("==== $when  経路: $via  $kindName" + "`r`n" + ($log -join "`r`n"))
     Write-Host ''
     Write-Host "結果を $MeasureLog に追記しました（設定の前後で比べられます）。"
 }
