@@ -110,6 +110,31 @@ $n = Get-CongestionNote 19045 'CTCP'
 Assert ($n.Level -eq '情報' -and $n.Text -like '*CTCP*') 'Windows 10 で CUBIC 以外なら情報を出す' $n.Text
 Assert ($null -eq (Get-CongestionNote 19045 'CUBIC') -and $null -eq (Get-CongestionNote 19045 '') -and $null -eq (Get-CongestionNote 22631 'CTCP')) 'CUBIC・読めない・Windows 11 では情報を出さない'
 
+# ---- 失敗を捕まえる指定 ----
+Write-Host '失敗を捕まえる指定'
+function Test-StopOnError($cmd) {
+    $e = $cmd.CommandElements
+    for ($i = 0; $i -lt $e.Count - 1; $i++) {
+        if ($e[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $e[$i].ParameterName -eq 'ErrorAction' -and $e[$i + 1].Extent.Text -eq 'Stop') { return $true }
+    }
+    return $false
+}
+$isCommand = { param($n) $n -is [System.Management.Automation.Language.CommandAst] }
+foreach ($name in @('Set-NetAdapterAdvancedProperty', 'Set-NetOffloadGlobalSetting', 'Set-NetTCPSetting', 'Restart-NetAdapter')) {
+    $calls = @($ast.FindAll($isCommand, $true) | Where-Object { $_.GetCommandName() -eq $name })
+    $bad = @($calls | Where-Object { -not (Test-StopOnError $_) })
+    Assert ($calls.Count -gt 0 -and $bad.Count -eq 0) "$name に -ErrorAction Stop がある" "$($calls.Count) か所のうち $($bad.Count) か所に無い"
+}
+foreach ($name in @('Get-NetAdapterPowerManagement', 'Get-NetAdapterLso', 'Get-NetOffloadGlobalSetting', 'Get-NetTCPSetting')) {
+    $calls = @((Get-FunctionAst 'Get-Value').FindAll($isCommand, $true) | Where-Object { $_.GetCommandName() -eq $name })
+    $bad = @($calls | Where-Object { -not (Test-StopOnError $_) })
+    Assert ($calls.Count -gt 0 -and $bad.Count -eq 0) "Get-Value の $name に -ErrorAction Stop がある" "$($calls.Count) か所のうち $($bad.Count) か所に無い"
+}
+# Set-NetAdapterPowerManagement と Set-NetAdapterLso は Invoke-NoRestart を通る。受け取った指定を返すだけの関数で確かめる
+. (Get-FunctionText @('Invoke-NoRestart'))
+function Show-Preference { [CmdletBinding()] param([string]$Name, [switch]$NoRestart) "$ErrorActionPreference $NoRestart" }
+Assert ((Invoke-NoRestart 'Show-Preference' @{ Name = 'x' }) -eq 'Stop True') 'Invoke-NoRestart が ErrorAction Stop を渡す'
+
 # ---- ここまで ----
 Write-Host ''
 Write-Host "成功 $($script:passCount) 件、失敗 $($script:failCount) 件"

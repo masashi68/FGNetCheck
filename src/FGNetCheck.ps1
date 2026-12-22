@@ -334,6 +334,8 @@ function Get-DxSetting($raw, [string]$key) {
 # 読む・書く
 # ---------------------------------------------------------------
 
+# bat は本体を ScriptBlock で動かすので、$ErrorActionPreference はグローバルにならず、
+# NetAdapter や NetTCPIP などのモジュールの関数には届かない。失敗を捕まえるため -ErrorAction Stop を毎回付ける
 function Get-Value($s) {
     switch ($s.Kind) {
         'adv' {
@@ -346,18 +348,18 @@ function Get-Value($s) {
         'pm' {
             $n = Resolve-AdapterName $s.Guid
             if (-not $n) { return $null }
-            return "$((Get-NetAdapterPowerManagement -Name $n).AllowComputerToTurnOffDevice)"
+            return "$((Get-NetAdapterPowerManagement -Name $n -ErrorAction Stop).AllowComputerToTurnOffDevice)"
         }
         'lso' {
             $n = Resolve-AdapterName $s.Guid
             if (-not $n) { return $null }
-            $l = Get-NetAdapterLso -Name $n
+            $l = Get-NetAdapterLso -Name $n -ErrorAction Stop
             return "$($l.("$($s.Key)Enabled"))"
         }
-        'rsc' { return "$((Get-NetOffloadGlobalSetting).ReceiveSegmentCoalescing)" }
+        'rsc' { return "$((Get-NetOffloadGlobalSetting -ErrorAction Stop).ReceiveSegmentCoalescing)" }
         'tcp' {
             # 管理者でないと空で返る項目がある
-            $v = "$((Get-NetTCPSetting -SettingName Internet).($s.Prop))"
+            $v = "$((Get-NetTCPSetting -SettingName Internet -ErrorAction Stop).($s.Prop))"
             if ($v -eq '') { return $null }
             return $v
         }
@@ -387,6 +389,7 @@ function Get-Value($s) {
 
 function Invoke-NoRestart([string]$cmd, [hashtable]$sp) {
     if ((Get-Command $cmd).Parameters.ContainsKey('NoRestart')) { $sp['NoRestart'] = $true }
+    $sp['ErrorAction'] = 'Stop'
     & $cmd @sp
 }
 
@@ -395,7 +398,7 @@ function Set-Value($s, $value) {
         'adv' {
             $n = Resolve-AdapterName $s.Guid
             if (-not $n) { throw 'アダプターが見つかりません' }
-            Set-NetAdapterAdvancedProperty -Name $n -RegistryKeyword $s.Key -RegistryValue $value -NoRestart
+            Set-NetAdapterAdvancedProperty -Name $n -RegistryKeyword $s.Key -RegistryValue $value -NoRestart -ErrorAction Stop
         }
         'pm' {
             $n = Resolve-AdapterName $s.Guid
@@ -407,12 +410,12 @@ function Set-Value($s, $value) {
             if (-not $n) { throw 'アダプターが見つかりません' }
             Invoke-NoRestart 'Set-NetAdapterLso' @{ Name = $n; ("$($s.Key)Enabled") = [bool]::Parse("$value") }
         }
-        'rsc' { Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing $value }
+        'rsc' { Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing $value -ErrorAction Stop }
         'tcp' {
             if ($s.Prop -eq 'CongestionProvider') {
-                Set-NetTCPSetting -SettingName Internet -CongestionProvider $value
+                Set-NetTCPSetting -SettingName Internet -CongestionProvider $value -ErrorAction Stop
             } else {
-                Set-NetTCPSetting -SettingName Internet -InitialRto ([int]$value)
+                Set-NetTCPSetting -SettingName Internet -InitialRto ([int]$value) -ErrorAction Stop
             }
         }
         'reg' {
@@ -955,7 +958,7 @@ function Invoke-Change($records, [string]$field) {
         $n = Resolve-AdapterName $g
         if (-not $n) { continue }
         Write-Host "アダプターを再起動しています: $n（数秒ネットが切れます）"
-        try { Restart-NetAdapter -Name $n -Confirm:$false } catch { Write-Host "  再起動に失敗: $($_.Exception.Message)" -ForegroundColor Red }
+        try { Restart-NetAdapter -Name $n -Confirm:$false -ErrorAction Stop } catch { Write-Host "  再起動に失敗: $($_.Exception.Message)" -ForegroundColor Red }
     }
     if ($restart.Count -gt 0) { Start-Sleep -Seconds 5 }
 
