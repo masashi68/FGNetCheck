@@ -140,6 +140,23 @@ Assert ((Get-LsoIds $true $false @('*LsoV2IPv4', '*LsoV2IPv6')) -eq 'IPv4,IPv6')
 Assert ((Get-LsoIds $true $false @('*LsoV2IPv4')) -eq 'IPv4') 'IPv6 がオフで設定名も無ければ、IPv6 だけ外す'
 Assert ((Get-LsoIds $true $true @()) -eq 'IPv4,IPv6') '設定名が読めなくても、IPv6 がオンなら対象'
 
+# ---- アダプターの設定を読む ----
+# Windows の Get-NetAdapterAdvancedProperty は、名前の * を「何でも一致」と扱う。*EEE を頼むと AdvancedEEE も返る
+Write-Host 'アダプターの設定を読む'
+. (Get-FunctionText @('Get-Value'))
+function Get-AdvValue([string]$key, [string[]]$order) {
+    $values = @{ '*EEE' = '1'; 'AdvancedEEE' = '2'; 'GigaLite' = '3' }
+    function Resolve-AdapterName { 'テスト' }
+    function Get-NetAdapterAdvancedProperty([string]$Name, [string]$RegistryKeyword) {
+        foreach ($k in $order) { if ($k -like $RegistryKeyword) { [pscustomobject]@{ RegistryKeyword = $k; RegistryValue = @($values[$k]) } } }
+    }
+    Get-Value ([pscustomobject]@{ Kind = 'adv'; Guid = '{0}'; Key = $key })
+}
+Assert ((Get-AdvValue '*EEE' @('*EEE', 'AdvancedEEE')) -eq '1') '*EEE の値を読む'
+Assert ((Get-AdvValue '*EEE' @('AdvancedEEE', '*EEE')) -eq '1') 'AdvancedEEE が先に返っても、*EEE の値を読む' (Get-AdvValue '*EEE' @('AdvancedEEE', '*EEE'))
+Assert ((Get-AdvValue 'AdvancedEEE' @('*EEE', 'AdvancedEEE')) -eq '2') 'AdvancedEEE の値を読む'
+Assert ($null -eq (Get-AdvValue '*EEE' @('AdvancedEEE', 'GigaLite'))) '*EEE が無ければ、AdvancedEEE の値で代用しない' (Get-AdvValue '*EEE' @('AdvancedEEE', 'GigaLite'))
+
 # ---- 失敗を捕まえる指定 ----
 Write-Host '失敗を捕まえる指定'
 function Test-StopOnError($cmd) {

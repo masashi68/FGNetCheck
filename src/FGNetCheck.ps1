@@ -498,7 +498,9 @@ function Get-Value($s) {
         'adv' {
             $n = Resolve-AdapterName $s.Guid
             if (-not $n) { return $null }
-            $p = Get-NetAdapterAdvancedProperty -Name $n -RegistryKeyword $s.Key -ErrorAction SilentlyContinue
+            # 読む命令は名前の * を「何でも一致」と扱い、*EEE で AdvancedEEE も返すので、同じ名前のものだけを使う
+            $p = Get-NetAdapterAdvancedProperty -Name $n -RegistryKeyword $s.Key -ErrorAction SilentlyContinue |
+                Where-Object { $_.RegistryKeyword -eq $s.Key } | Select-Object -First 1
             if ($p) { return "$(@($p.RegistryValue)[0])" }
             return $null
         }
