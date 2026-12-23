@@ -175,6 +175,31 @@ function Test-GpuTdrTweak([string]$name, $value) {
 try {
     Add-Type -Namespace FGNetCheck -Name MouseApi -MemberDefinition '[DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfo(uint action, uint param, int[] values, uint winIni);'
 } catch { }
+# CPU のコアの種類を調べるため。効率クラスは、数字が大きいほど速いコア。種類が 1 つの CPU では全部 0 になる
+try {
+    Add-Type -Namespace FGNetCheck -Name CpuApi -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+static extern bool GetSystemCpuSetInformation(IntPtr info, uint length, out uint returned, IntPtr process, uint flags);
+
+public static int[] GetEfficiencyClasses() {
+    uint size;
+    GetSystemCpuSetInformation(IntPtr.Zero, 0, out size, IntPtr.Zero, 0);
+    if (size == 0) return new int[0];
+    IntPtr buffer = Marshal.AllocHGlobal((int)size);
+    try {
+        if (!GetSystemCpuSetInformation(buffer, size, out size, IntPtr.Zero, 0)) return new int[0];
+        var list = new System.Collections.Generic.List<int>();
+        for (int at = 0; at + 19 <= size; ) {
+            int step = Marshal.ReadInt32(buffer, at);
+            if (step <= 0) break;
+            if (Marshal.ReadInt32(buffer, at + 4) == 0) list.Add(Marshal.ReadByte(buffer, at + 18));
+            at += step;
+        }
+        return list.ToArray();
+    } finally { Marshal.FreeHGlobal(buffer); }
+}
+'@
+} catch { }
 $EfficiencyOverlay = '961cc777-2547-4f9d-8174-7d86181b8a7a'
 
 # Windows 11 の最初のビルド
@@ -182,6 +207,16 @@ $Win11Build = 22000
 
 function Get-WindowsBuild {
     [Environment]::OSVersion.Version.Build
+}
+
+# CPU の効率クラスの並び（論理プロセッサごと）。調べられないときは空
+function Get-CpuClasses {
+    try { [FGNetCheck.CpuApi]::GetEfficiencyClasses() } catch { }
+}
+
+# 性能の違うコアを持つ CPU か
+function Test-HybridCpu($classes) {
+    @($classes | Select-Object -Unique).Count -ge 2
 }
 
 function Get-ActivePlan {
@@ -311,6 +346,11 @@ function Get-Settings {
         @{ Id = 'ProcMax';     Label = 'CPU の最大の状態 (%)';      Sub = 'SUB_PROCESSOR';  Setting = 'PROCTHROTTLEMAX';  Want = '100'; WantText = '100';                      OkMode = 'eq' },
         @{ Id = 'Boost';       Label = 'CPU のブースト';            Sub = 'SUB_PROCESSOR';  Setting = 'PERFBOOSTMODE';    Want = '2';   WantText = '0 (無効) 以外。直すなら 2'; OkMode = 'notZero' }
     )
+    # PROCTHROTTLEMAX は遅い方（クラス 0）のコアの設定で、速い方は末尾に 1 が付く別の設定。
+    # コアが 1 種類の CPU でも値は読めるので、値の有無では見分けられない
+    if (Test-HybridCpu (Get-CpuClasses)) {
+        $pcfgItems += @{ Id = 'ProcMax1'; Label = '高性能コアの最大の状態 (%)'; Sub = 'SUB_PROCESSOR'; Setting = 'PROCTHROTTLEMAX1'; Want = '100'; WantText = '100'; OkMode = 'eq' }
+    }
     if ($hasWifi) {
         $pcfgItems += @{ Id = 'Wireless'; Label = 'ワイヤレス アダプターの省電力'; Sub = $WirelessSub; Setting = $WirelessSetting; Want = '0'; WantText = '0 (最大パフォーマンス)'; OkMode = 'eq' }
     }

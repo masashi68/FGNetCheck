@@ -43,7 +43,7 @@ Measuring connects to the hosts below. Diagnose, Apply and Restore do not connec
 
 - Turns off power saving on network adapters (Energy-Efficient Ethernet, Green Ethernet and so on)
 - Puts network settings changed by other tools back to the Windows defaults (LSO, RSC, CUBIC congestion control on Windows 11 only, initial retransmission timeout). These are TCP settings, so they do not change latency in matches, which use UDP. They put downloads and other traffic back to the original state
-- Adjusts the plugged-in power plan (PCI Express and USB power saving off, maximum processor state 100%, boost on, Wi-Fi power saving off)
+- Adjusts the plugged-in power plan (PCI Express and USB power saving off, maximum processor state 100% (including the performance cores on CPUs with two kinds of cores), boost on, Wi-Fi power saving off)
 - Turns Game Mode on and the mouse setting "Enhance pointer precision" off
 - Removes values that tweak tools left under `GraphicsDrivers` (including ones such as `TdrLevel` that stop automatic GPU recovery)
 

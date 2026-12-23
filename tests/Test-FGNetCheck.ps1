@@ -91,13 +91,15 @@ Assert ($inText.Count -eq 0) '外から見たアドレスを埋め込む文字�
 
 # ---- 設定の一覧 ----
 Write-Host '設定の一覧'
-. (Get-FunctionText @('Get-Settings', 'Get-CongestionNote'))
+. (Get-FunctionText @('Get-Settings', 'Get-CongestionNote', 'Test-HybridCpu'))
 $Win11Build = 22000
 $GpuKey = 'HKLM:\SOFTWARE\NoSuchKey_FGNetCheckTest'
 $testBuild = 22631
 # PC を調べる関数は、決まった答えを返すものに置き換える
 function Get-WindowsBuild { $testBuild }
 function Get-TargetAdapters { }
+$testClasses = @(0, 0, 0, 0)
+function Get-CpuClasses { $testClasses }
 function Get-ActivePlan { [pscustomobject]@{ Guid = '381b4222-f694-41f0-9685-ff5bb260df2e'; Name = 'バランス' } }
 $ids = @(Get-Settings | ForEach-Object { $_.Id })
 Assert ($ids -contains 'tcp|CongestionProvider') 'Windows 11 では輻輳制御が対象' ($ids -join ', ')
@@ -109,6 +111,19 @@ $testBuild = 22631
 $n = Get-CongestionNote 19045 'CTCP'
 Assert ($n.Level -eq '情報' -and $n.Text -like '*CTCP*') 'Windows 10 で CUBIC 以外なら情報を出す' $n.Text
 Assert ($null -eq (Get-CongestionNote 19045 'CUBIC') -and $null -eq (Get-CongestionNote 19045 '') -and $null -eq (Get-CongestionNote 22631 'CTCP')) 'CUBIC・読めない・Windows 11 では情報を出さない'
+
+# ---- 性能の違うコアを持つ CPU ----
+Write-Host '性能の違うコアを持つ CPU'
+$one = @(Get-Settings)
+Assert (@($one | Where-Object { $_.Id -eq 'pcfg|ProcMax1' }).Count -eq 0) 'コアが 1 種類なら、高性能コアの項目を出さない'
+$testClasses = @(1, 1, 1, 1, 0, 0, 0, 0)
+$two = @(Get-Settings)
+$p1 = @($two | Where-Object { $_.Id -eq 'pcfg|ProcMax1' })
+Assert ($p1.Count -eq 1 -and $p1[0].Setting -eq 'PROCTHROTTLEMAX1' -and $p1[0].Want -eq '100' -and $p1[0].Scheme) 'コアが 2 種類なら、高性能コアの項目を出す'
+Assert ($two.Count -eq $one.Count + 1 -and @($two | Where-Object { $_.Id -eq 'pcfg|ProcMax' }).Count -eq 1) 'ほかの項目は変わらない'
+$testClasses = @()
+Assert (@(Get-Settings | Where-Object { $_.Id -eq 'pcfg|ProcMax1' }).Count -eq 0) '調べられないときは、項目を出さない'
+$testClasses = @(0, 0, 0, 0)
 
 # ---- 失敗を捕まえる指定 ----
 Write-Host '失敗を捕まえる指定'

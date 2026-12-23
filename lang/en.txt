@@ -111,6 +111,10 @@
 =>
 'Maximum processor state (%)'
 @@
+'高性能コアの最大の状態 (%)'
+=>
+'Max state of performance cores (%)'
+@@
 'CPU のブースト'
 =>
 'Processor performance boost'
