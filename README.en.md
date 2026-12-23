@@ -52,7 +52,7 @@ Measuring connects to the hosts below. Diagnose, Apply and Restore do not connec
 - Firewall rules that block traffic for fighting games (Steam games and Fightcade)
 - Wi-Fi signal, wired LAN link speed and packet errors, whether traffic goes through a VPN or similar
 - Adapter settings that differ from the driver defaults, Windows Update Delivery Optimization
-- Network control software from PC makers (such as Killer), old GPU drivers, refresh rate
+- Network control software from PC makers (such as Killer), old GPU drivers, refresh rate of each display
 - Optimizations for windowed games, drive optimization, SysMain, memory, free disk space
 - Boot timers, Exploit Protection, VBS and memory integrity, Defender, UAC, firewall, SmartScreen
 

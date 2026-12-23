@@ -371,17 +371,21 @@ Status
 =>
 "$($g.Name) driver: $when"
 @@
-"$($g.Name) の画面が $($g.CurrentRefreshRate)Hz で動いています（最大 $($g.MaxRefreshRate)Hz）。"
+"$($s.Name)、$($s.Gpu)"
 =>
-"The $($g.Name) display is running at $($g.CurrentRefreshRate)Hz (maximum $($g.MaxRefreshRate)Hz)."
+"$($s.Name), $($s.Gpu)"
 @@
-'設定 → ディスプレイ → ディスプレイの詳細設定 → リフレッシュ レート で最大を選んでください。'
+"画面 ($name) が $($s.Rate)Hz で動いています（$($s.Width)x$($s.Height) での最大 $($s.MaxRate)Hz）。"
 =>
-'Choose the highest value in Settings > System > Display > Advanced display > Choose a refresh rate.'
+"Display ($name) is running at $($s.Rate)Hz (maximum at $($s.Width)x$($s.Height): $($s.MaxRate)Hz)."
 @@
-"$($g.Name) の画面: $($g.CurrentRefreshRate)Hz"
+'設定 → ディスプレイ → ディスプレイの詳細設定 で、その画面を選んでから リフレッシュ レート を最大にしてください。'
 =>
-"$($g.Name) display: $($g.CurrentRefreshRate)Hz"
+'In Settings > System > Display > Advanced display, select that display, then choose the highest refresh rate.'
+@@
+"画面 ($name): $($s.Rate)Hz"
+=>
+"Display ($name): $($s.Rate)Hz"
 @@
 'Windows に任せる'
 =>

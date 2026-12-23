@@ -254,6 +254,19 @@ foreach ($id in @('ROOT\DISPLAY\0000', 'USB\VID_17E9&PID_4307\1', 'SWD\X\Y', 'PC
     Assert ($null -eq (Get-GpuDriverFix $id)) "案内しない: [$id]"
 }
 
+# ---- 画面のリフレッシュレート ----
+Write-Host '画面のリフレッシュレート'
+. (Get-FunctionText @('Get-ScreenNote'))
+function New-Screen([int]$rate, [int]$max, [string]$name = 'Test Monitor') { [pscustomobject]@{ Name = $name; Gpu = 'Test GPU'; Width = 1920; Height = 1080; Rate = $rate; MaxRate = $max } }
+$n = Get-ScreenNote (New-Screen 60 144)
+Assert ($n.Level -eq '注意' -and $n.Text -like '*Test Monitor*60Hz*1920x1080*144Hz*') '最大より低ければ、画面の名前と値を付けて注意' $n.Text
+Assert ((Get-ScreenNote (New-Screen 144 144)).Level -eq 'OK') '最大なら OK'
+Assert ((Get-ScreenNote (New-Screen 59 60)).Level -eq 'OK') '59Hz と 60Hz は同じとみなす'
+Assert ((Get-ScreenNote (New-Screen 60 75)).Level -eq '注意') '60Hz と 75Hz は注意'
+Assert ($null -eq (Get-ScreenNote (New-Screen 0 144)) -and $null -eq (Get-ScreenNote (New-Screen 1 144))) '値が 0 か 1（既定の意味）なら何も言わない'
+$n = Get-ScreenNote (New-Screen 144 144 '')
+Assert ($n.Text -like '*(Test GPU)*') '画面の名前が読めなければ、GPU の名前だけを出す' $n.Text
+
 # ---- [ ] を含むフォルダー ----
 # 読む側は、上の「復元」を [1] を含むフォルダーで試している。書く側と起動は、指定の有無を見る
 Write-Host '[ ] を含むフォルダー'

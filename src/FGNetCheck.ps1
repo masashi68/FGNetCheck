@@ -200,6 +200,65 @@ public static int[] GetEfficiencyClasses() {
 }
 '@
 } catch { }
+# 画面を 1 台ずつ調べるため。Win32_VideoController は GPU ごとの値で、同じ GPU につないだ画面を区別できない
+try {
+    Add-Type -Namespace FGNetCheck -Name ScreenApi -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+struct DisplayDevice {
+    public int cb;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+    public int StateFlags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+}
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+struct DevMode {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+    public short SpecVersion, DriverVersion, Size, DriverExtra;
+    public int Fields, PositionX, PositionY, Orientation, FixedOutput;
+    public short Color, Duplex, YResolution, TTOption, Collate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+    public short LogPixels;
+    public int BitsPerPel, Width, Height, DisplayFlags, Frequency, ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
+}
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+static extern bool EnumDisplayDevices(string device, uint index, ref DisplayDevice info, uint flags);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+static extern bool EnumDisplaySettings(string device, int index, ref DevMode mode);
+
+static DisplayDevice NewDevice() { var d = new DisplayDevice(); d.cb = Marshal.SizeOf(typeof(DisplayDevice)); return d; }
+static DevMode NewMode() { var m = new DevMode(); m.Size = (short)Marshal.SizeOf(typeof(DevMode)); return m; }
+
+public class Screen { public string Name, Gpu; public int Width, Height, Rate, MaxRate; }
+
+public static Screen[] GetScreens() {
+    var list = new System.Collections.Generic.List<Screen>();
+    for (uint i = 0; ; i++) {
+        var gpu = NewDevice();
+        if (!EnumDisplayDevices(null, i, ref gpu, 0)) break;
+        if ((gpu.StateFlags & 1) == 0) continue;
+        var now = NewMode();
+        if (!EnumDisplaySettings(gpu.DeviceName, -1, ref now)) continue;
+        var names = new System.Collections.Generic.List<string>();
+        for (uint j = 0; ; j++) {
+            var monitor = NewDevice();
+            if (!EnumDisplayDevices(gpu.DeviceName, j, ref monitor, 0)) break;
+            if ((monitor.StateFlags & 1) != 0) names.Add(monitor.DeviceString);
+        }
+        int max = now.Frequency;
+        for (int k = 0; ; k++) {
+            var mode = NewMode();
+            if (!EnumDisplaySettings(gpu.DeviceName, k, ref mode)) break;
+            if (mode.Width != now.Width || mode.Height != now.Height || (mode.DisplayFlags & 2) != 0) continue;
+            if (mode.Frequency > max) max = mode.Frequency;
+        }
+        list.Add(new Screen { Name = string.Join(" / ", names.ToArray()), Gpu = gpu.DeviceString, Width = now.Width, Height = now.Height, Rate = now.Frequency, MaxRate = max });
+    }
+    return list.ToArray();
+}
+'@
+} catch { }
 $EfficiencyOverlay = '961cc777-2547-4f9d-8174-7d86181b8a7a'
 
 # Windows 11 の最初のビルド
@@ -639,6 +698,23 @@ function Get-GpuDriverFix([string]$pnpId) {
     return $null
 }
 
+# つながっている画面ごとの、今と最大のリフレッシュレート。最大は今の解像度の中で比べる（インターレースは除く）
+function Get-Screens {
+    try { [FGNetCheck.ScreenApi]::GetScreens() } catch { }
+}
+
+# 1 台分の判定。最大より低いと滑らかさと遅延が損をする。
+# 59Hz と 60Hz のような 1Hz の差は同じとみなす。0 と 1 は「既定」の意味で、本当の値ではない
+function Get-ScreenNote($s) {
+    if ($s.Rate -le 1) { return $null }
+    $name = if ($s.Name) { "$($s.Name)、$($s.Gpu)" } else { $s.Gpu }
+    if ($s.MaxRate - $s.Rate -gt 1) {
+        New-Note '注意' "画面 ($name) が $($s.Rate)Hz で動いています（$($s.Width)x$($s.Height) での最大 $($s.MaxRate)Hz）。" '設定 → ディスプレイ → ディスプレイの詳細設定 で、その画面を選んでから リフレッシュ レート を最大にしてください。'
+    } else {
+        New-Note 'OK' "画面 ($name): $($s.Rate)Hz"
+    }
+}
+
 function Show-Advice {
     Write-Host ''
     Write-Host '■ 手作業で確かめてほしいこと（ツールは変えません）' -ForegroundColor Cyan
@@ -729,12 +805,11 @@ function Show-Advice {
                 Write-Check 'OK' "$($g.Name) のドライバー: $when"
             }
         }
-        # 画面のリフレッシュレート。最大より低いと滑らかさと遅延が損をする
-        if ($g.CurrentRefreshRate -gt 1 -and $g.MaxRefreshRate -gt $g.CurrentRefreshRate) {
-            Write-Check '注意' "$($g.Name) の画面が $($g.CurrentRefreshRate)Hz で動いています（最大 $($g.MaxRefreshRate)Hz）。" '設定 → ディスプレイ → ディスプレイの詳細設定 → リフレッシュ レート で最大を選んでください。'
-        } elseif ($g.CurrentRefreshRate -gt 1) {
-            Write-Check 'OK' "$($g.Name) の画面: $($g.CurrentRefreshRate)Hz"
-        }
+    }
+
+    foreach ($s in @(Get-Screens)) {
+        $note = Get-ScreenNote $s
+        if ($note) { Write-Check $note.Level $note.Text $note.Fix }
     }
 
     # アプリごとの GPU の割り当て（GPU が 2 つ以上あるときだけ意味がある）
