@@ -130,7 +130,8 @@ $PowerSaverPlan = 'a1841308-3541-4fab-bc81-f71556f20b4a'
 
 # 最適化ツールが GraphicsDrivers に書き込む値。Windows も GPU ドライバーも既定では置かない。
 # 多くは効果が確かめられず、割り込みや復旧を止めるものは固まりやすくなる。
-# 実機で見つかったものを集めた。HwSchMode（GPU スケジューリング）は設定画面で選ぶものなので含めない
+# 実機で見つかったものを集めた。HwSchMode（GPU スケジューリング）は設定画面で選ぶものなので含めない。
+# DisableOverlays は、ちらつき対策でわざと入れる人がいるので含めず、診断で知らせるだけにする
 $GpuKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'
 $GpuTweakNames = @(
     'AdaptiveVsyncEnable', 'AllowDeepCStates', 'BuffersInFlight', 'ComputePreemption', 'ComputePreemptionLevel',
@@ -143,7 +144,7 @@ $GpuTweakNames = @(
     'DefaultLatencyToleranceTimerPeriod', 'DefaultMemoryRefreshLatencyToleranceActivelyUsed',
     'DefaultMemoryRefreshLatencyToleranceMonitorOff', 'DefaultMemoryRefreshLatencyToleranceNoContext',
     'Disable_OverlayDSQualityEnhancement', 'DisableAsyncPstates', 'DisableCudaContextPreemption', 'DisableDynamicPstate',
-    'DisableGDIAcceleration', 'DisableKmRender', 'DisableKmRenderBoost', 'DisableOverclockedPstates', 'DisableOverlays',
+    'DisableGDIAcceleration', 'DisableKmRender', 'DisableKmRenderBoost', 'DisableOverclockedPstates',
     'DisablePFonDP', 'DisablePreemption', 'DisablePreemptionOnS3S4', 'DisableWriteCombining', 'DpiMapIommuContiguous',
     'EnableAggressivePStateBoost', 'EnableAggressivePStateOnly', 'EnableAsyncMidBufferPreemption', 'EnableCEPreemption',
     'EnableDirectFlip', 'EnableIndependentFlip', 'EnableMidBufferPreemption', 'EnableMidBufferPreemptionForHighTdrTimeout',
@@ -707,6 +708,12 @@ function Get-GpuDriverFix([string]$pnpId) {
     return $null
 }
 
+# 画面の重ね合わせ (MPO) を止める値。無いか 0 なら何も言わない
+function Get-OverlayNote($value) {
+    if ($null -eq $value -or "$value" -eq '0') { return $null }
+    New-Note '情報' "GPU の設定に DisableOverlays が入っています（今の値: $value）。画面の重ね合わせ (MPO) を止める設定と見られ、ちらつき対策で入れることがあります。" 'ちらつき対策で入れたなら、そのままで構いません。覚えがなければ、管理者で: Remove-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name DisableOverlays（消したら PC を再起動）'
+}
+
 # つながっている画面ごとの、今と最大のリフレッシュレート。最大は今の解像度の中で比べる（インターレースは除く）
 function Get-Screens {
     try { [FGNetCheck.ScreenApi]::GetScreens() } catch { }
@@ -815,6 +822,9 @@ function Show-Advice {
             }
         }
     }
+
+    $overlay = Get-OverlayNote (Get-RegValue $GpuKey 'DisableOverlays')
+    if ($overlay) { Write-Check $overlay.Level $overlay.Text $overlay.Fix }
 
     foreach ($s in @(Get-Screens)) {
         $note = Get-ScreenNote $s

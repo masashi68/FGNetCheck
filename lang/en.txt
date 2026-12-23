@@ -371,6 +371,14 @@ Status
 =>
 "$($g.Name) driver: $when"
 @@
+"GPU の設定に DisableOverlays が入っています（今の値: $value）。画面の重ね合わせ (MPO) を止める設定と見られ、ちらつき対策で入れることがあります。"
+=>
+"The GPU settings contain DisableOverlays (current value: $value). It appears to turn off multiplane overlay (MPO), and is sometimes added to stop flicker."
+@@
+'ちらつき対策で入れたなら、そのままで構いません。覚えがなければ、管理者で: Remove-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name DisableOverlays（消したら PC を再起動）'
+=>
+'If you added it to stop flicker, leave it as it is. If you do not remember adding it, run as administrator: Remove-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name DisableOverlays (then restart the PC)'
+@@
 "$($s.Name)、$($s.Gpu)"
 =>
 "$($s.Name), $($s.Gpu)"

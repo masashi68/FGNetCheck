@@ -269,6 +269,16 @@ foreach ($id in @('ROOT\DISPLAY\0000', 'USB\VID_17E9&PID_4307\1', 'SWD\X\Y', 'PC
     Assert ($null -eq (Get-GpuDriverFix $id)) "案内しない: [$id]"
 }
 
+# ---- DisableOverlays ----
+Write-Host 'DisableOverlays'
+. (Get-FunctionText @('Get-OverlayNote'))
+$names = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$GpuTweakNames' }, $true)
+$tweaks = @(& ([ScriptBlock]::Create($names.Right.Extent.Text)))
+Assert ($tweaks.Count -gt 50 -and $tweaks -notcontains 'DisableOverlays') '自動で消す値に入っていない' "$($tweaks.Count) 個"
+$n = Get-OverlayNote 1
+Assert ($n.Level -eq '情報' -and $n.Text -like '*DisableOverlays*今の値: 1*' -and $n.Fix -like '*そのままで構いません*') '入っていれば情報だけを出す' $n.Text
+Assert ($null -eq (Get-OverlayNote $null) -and $null -eq (Get-OverlayNote 0)) '無いか 0 なら何も言わない'
+
 # ---- 画面のリフレッシュレート ----
 Write-Host '画面のリフレッシュレート'
 . (Get-FunctionText @('Get-ScreenNote'))
