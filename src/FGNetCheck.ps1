@@ -332,6 +332,12 @@ function Format-Val($v) {
     if ($null -eq $v -or "$v" -eq '') { '(なし)' } else { "$v" }
 }
 
+# IPv6 の LSO を対象にするか。オフで、ドライバーに標準の設定名も無ければ、対応していないと見て外す
+# （外さないと、直しても変わらず、いつまでも「変更する」になる）
+function Test-LsoIPv6($enabled, $keywords) {
+    [bool]$enabled -or @($keywords) -contains '*LsoV2IPv6'
+}
+
 function Get-Settings {
     $list = New-Object System.Collections.Generic.List[object]
     $pmCmd = Get-Command Set-NetAdapterPowerManagement -ErrorAction SilentlyContinue
@@ -367,8 +373,11 @@ function Get-Settings {
         }
 
         # B: 大きな送信のオフロード（既定は有効。切ると CPU 負荷が増える）
-        if (Get-NetAdapterLso -Name $a.Name -ErrorAction SilentlyContinue) {
+        $lso = Get-NetAdapterLso -Name $a.Name -ErrorAction SilentlyContinue
+        if ($lso) {
+            $keys = @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | ForEach-Object { $_.RegistryKeyword })
             foreach ($v in @('IPv4', 'IPv6')) {
+                if ($v -eq 'IPv6' -and -not (Test-LsoIPv6 $lso.IPv6Enabled $keys)) { continue }
                 $list.Add([pscustomobject]@{
                     Id = "lso|$($a.InterfaceGuid)|$v"; Group = 'B'; Label = "大きな送信のオフロード ($v)"; Target = $target
                     Kind = 'lso'; Guid = $a.InterfaceGuid; Key = $v; Want = 'True'; WantText = 'True (既定)'; OkMode = 'eq'

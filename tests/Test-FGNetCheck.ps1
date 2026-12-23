@@ -91,7 +91,7 @@ Assert ($inText.Count -eq 0) '外から見たアドレスを埋め込む文字�
 
 # ---- 設定の一覧 ----
 Write-Host '設定の一覧'
-. (Get-FunctionText @('Get-Settings', 'Get-CongestionNote', 'Test-HybridCpu'))
+. (Get-FunctionText @('Get-Settings', 'Get-CongestionNote', 'Test-HybridCpu', 'Test-LsoIPv6', 'Get-MediaLabel'))
 $Win11Build = 22000
 $GpuKey = 'HKLM:\SOFTWARE\NoSuchKey_FGNetCheckTest'
 $testBuild = 22631
@@ -124,6 +124,21 @@ Assert ($two.Count -eq $one.Count + 1 -and @($two | Where-Object { $_.Id -eq 'pc
 $testClasses = @()
 Assert (@(Get-Settings | Where-Object { $_.Id -eq 'pcfg|ProcMax1' }).Count -eq 0) '調べられないときは、項目を出さない'
 $testClasses = @(0, 0, 0, 0)
+
+# ---- IPv6 の LSO ----
+Write-Host 'IPv6 の LSO'
+function Get-LsoIds([bool]$v4, [bool]$v6, [string[]]$keys) {
+    # アダプターを読む関数も、この中だけ決まった答えを返すものに置き換える
+    function Get-TargetAdapters { [pscustomobject]@{ Name = 'テスト'; NdisPhysicalMedium = 14; InterfaceGuid = '{0}' } }
+    function Get-NetAdapterLso { [pscustomobject]@{ IPv4Enabled = $v4; IPv6Enabled = $v6 } }
+    function Get-NetAdapterAdvancedProperty { foreach ($k in $keys) { [pscustomobject]@{ RegistryKeyword = $k; ValidRegistryValues = @(); ValidDisplayValues = @() } } }
+    function Get-NetAdapterPowerManagement { }
+    @(Get-Settings | Where-Object { $_.Kind -eq 'lso' } | ForEach-Object { $_.Key }) -join ','
+}
+Assert ((Get-LsoIds $true $true @('*LsoV2IPv4', '*LsoV2IPv6')) -eq 'IPv4,IPv6') '両方に対応していれば、両方が対象'
+Assert ((Get-LsoIds $true $false @('*LsoV2IPv4', '*LsoV2IPv6')) -eq 'IPv4,IPv6') 'IPv6 をオフにしただけなら、対象のまま'
+Assert ((Get-LsoIds $true $false @('*LsoV2IPv4')) -eq 'IPv4') 'IPv6 がオフで設定名も無ければ、IPv6 だけ外す'
+Assert ((Get-LsoIds $true $true @()) -eq 'IPv4,IPv6') '設定名が読めなくても、IPv6 がオンなら対象'
 
 # ---- 失敗を捕まえる指定 ----
 Write-Host '失敗を捕まえる指定'
