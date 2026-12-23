@@ -245,6 +245,67 @@ try {
     Remove-Item -LiteralPath $BackupDir -Recurse -Force
 }
 
+# ---- グループごとの適用 ----
+Write-Host 'グループごとの適用'
+. (Get-FunctionText @('ConvertFrom-GroupAnswer', 'Select-ChangeGroups', 'Invoke-Apply'))
+foreach ($c in @(@('', '1,2,3'), @('2', '2'), @('1,3', '1,3'), @('3 1', '3,1'), @('１、３', '1,3'), @('2,2', '2'), @(' 1 , 2 ', '1,2'))) {
+    $r = ConvertFrom-GroupAnswer $c[0] 3
+    Assert (($r -join ',') -eq $c[1]) "答え [$($c[0])] は $($c[1]) 番" "$($r -join ',')"
+}
+foreach ($c in @('0', '4', 'x', '1,x', '-1', '1.5', ',', '99999999999')) {
+    Assert ($null -eq (ConvertFrom-GroupAnswer $c 3)) "答え [$c] は受け付けない"
+}
+
+foreach ($name in @('$GroupName', '$RestartKinds')) {
+    $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $name }, $true)
+    . ([ScriptBlock]::Create($def.Extent.Text))
+}
+function Show-Adapters { }
+function Show-Plan { }
+function New-State([string]$id, [string]$group, [string]$kind, [bool]$ok) {
+    [pscustomobject]@{ Id = $id; Group = $group; Kind = $kind; Label = $id; Target = 'テスト'; Current = '1'; Want = '0'; Ok = $ok
+        Guid = $null; Key = $null; Path = $null; Name = $null; RegType = $null; Scheme = $null; Sub = $null; Setting = $null; Prop = $null }
+}
+function Get-State { $testState }
+function Invoke-TestApply($state, [string[]]$reply) {
+    $testState = $state
+    $script:changed = $null; $script:changedField = $null
+    $answers.Clear(); foreach ($r in $reply) { $answers.Enqueue($r) }
+    (Invoke-Apply 6>&1 | Out-String)
+}
+function Get-ChangedIds { @($script:changed | ForEach-Object { $_.Id }) -join ',' }
+$BackupDir = Join-Path ([IO.Path]::GetTempPath()) ('FGNetCheckTest [1] ' + [Guid]::NewGuid().ToString('N'))
+try {
+    $all = @((New-State 'a1' 'A' 'adv' $false), (New-State 'a2' 'A' 'pm' $false), (New-State 'b1' 'B' 'tcp' $true),
+        (New-State 'd1' 'D' 'pcfg' $false), (New-State 'e1' 'E' 'reg' $false))
+    $drop = '*途中でネットが数秒切れるので*'
+
+    $o = Invoke-TestApply $all @('n')
+    Assert ($null -eq $script:changed -and $o -like '*中止しました*' -and -not (Test-Path -LiteralPath $BackupDir)) 'n なら何も変えず、バックアップも作らない' $o
+    Assert ($o -like '*1. アダプターの省電力を切る（2 件）※*2. 電源プラン（電源接続時）（1 件）*3. Windows のゲーム設定（1 件）*' -and $o -notlike '*通信を Windows 既定に戻す*') '変更があるグループだけを、件数を付けて並べる' $o
+    Assert (@([regex]::Matches($o, '※')).Count -eq 1) 'ネットが切れる印は、アダプターのグループだけに付く' $o
+    $o = Invoke-TestApply $all @('5')
+    Assert ($null -eq $script:changed -and $o -like '*番号が違います*') '範囲外の番号では何もしない' $o
+    $o = Invoke-TestApply $all @('2,3', 'n')
+    Assert ($null -eq $script:changed -and $o -like '*2 件を変更します。*中止しました*' -and -not (Test-Path -LiteralPath $BackupDir)) '選んだあとでも n で中止できる' $o
+
+    $o = Invoke-TestApply $all @('2,3', 'y')
+    Assert ((Get-ChangedIds) -eq 'd1,e1' -and $script:changedField -eq 'New') '選んだグループだけを変える' $o
+    Assert ($o -notlike $drop) 'アダプターを変えないなら、ネットが切れるとは言わない' $o
+    $file = @(Get-ChildItem -LiteralPath $BackupDir -Filter 'backup_*.json')
+    $saved = @(Read-BackupRecords $file[0].FullName | ForEach-Object { $_.Id }) -join ','
+    Assert ($file.Count -eq 1 -and $saved -eq 'd1,e1') 'バックアップにも、選んだものだけが入る' $saved
+    $o = Invoke-TestApply $all @('', 'y')
+    Assert ((Get-ChangedIds) -eq 'a1,a2,d1,e1' -and $o -like $drop) 'Enter だけならすべて。ネットが切れる注意も出る' $o
+
+    $o = Invoke-TestApply @($all[2], $all[3]) @('y')
+    Assert ((Get-ChangedIds) -eq 'd1' -and $o -notlike '*変更があるグループ*') '変更が 1 グループだけなら、番号は聞かない' $o
+    $o = Invoke-TestApply @($all[2]) @()
+    Assert ($null -eq $script:changed -and $o -like '*変更はありません*') '変更が無ければ何も聞かない' $o
+} finally {
+    if (Test-Path -LiteralPath $BackupDir) { Remove-Item -LiteralPath $BackupDir -Recurse -Force }
+}
+
 # ---- GPU の自動復旧 (TDR) ----
 Write-Host 'GPU の自動復旧 (TDR)'
 . (Get-FunctionText @('Test-GpuTdrTweak'))

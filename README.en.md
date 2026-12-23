@@ -23,7 +23,7 @@ The English and Japanese editions are the same tool with different display text.
 | Menu | What it does |
 |---|---|
 | 1. Diagnose | Shows the differences from the recommended settings, things to fix by hand, and the boot and security state. Changes nothing |
-| 2. Apply the recommended settings | Changes the settings listed below. The values from before the change are saved as JSON in the `backup` folder |
+| 2. Apply the recommended settings | Changes the settings listed below. You can choose which groups to apply. The values from before the change are saved as JSON in the `backup` folder |
 | 3. Restore | Puts the saved values back |
 | 4. Measure the connection | Measures latency, jitter, spikes and loss to the router and to 1.1.1.1 at the same time, and records them in `measure_log.txt`. Also checks P2P connectivity (NAT type, double router) |
 

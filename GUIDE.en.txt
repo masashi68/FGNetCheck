@@ -47,8 +47,10 @@ FGNetCheck  PC settings check for fighting games  Guide
        [OK]        No problem.
        [WARN]      Worth reviewing. Read the advice after "->" and fix it by hand.
        [INFO]      Good to know. If you have no trouble, you can leave it as it is.
-  5. Type 2 and press Enter. When the changes are listed, type y and press Enter.
-     The network drops for a few seconds on the way. Finish any game or call first.
+  5. Type 2 and press Enter. If there are changes in two or more groups, it asks which to apply.
+     Press Enter to apply all of them, or type numbers such as 1,3 to choose.
+     When the number of changes is shown, type y and press Enter.
+     If adapter settings change, the network drops for a few seconds. Finish any game or call first.
   6. Restart the PC (some settings, such as GPU settings, take effect after a restart).
   7. Start the tool again, measure with 4 using the same test, and compare with step 3.
      The results are kept in measure_log.txt.

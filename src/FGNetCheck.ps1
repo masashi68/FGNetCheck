@@ -121,6 +121,9 @@ $GroupName = @{
     F = '最適化ツールの残り (GPU)'
 }
 
+# 変えたあとにアダプターの再起動が要る種類。このときだけネットが数秒切れる
+$RestartKinds = @('adv', 'pm', 'lso')
+
 $WirelessSub = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'
 $WirelessSetting = '12bbebe6-58d6-4636-95bb-3217ef867c1a'
 $UsbSub = '2a737441-1930-4402-8d77-b2bebba308a3'
@@ -1136,7 +1139,7 @@ function Invoke-Change($records, [string]$field) {
     foreach ($r in $records) {
         try {
             Set-Value $r $r.$field
-            if ($r.Kind -in @('adv', 'pm', 'lso')) { $restart[$r.Guid] = $true }
+            if ($r.Kind -in $RestartKinds) { $restart[$r.Guid] = $true }
         } catch {
             $failed[(Get-RecordKey $r)] = $_.Exception.Message
         }
@@ -1173,6 +1176,40 @@ function Invoke-Change($records, [string]$field) {
     }
 }
 
+# グループを選ぶ答え（「1,3」など）を番号の並びにする。空ならすべて。読めないときは $null
+function ConvertFrom-GroupAnswer([string]$answer, [int]$count) {
+    # 日本語入力のままの「１、３」も受け付ける
+    $text = $answer.Normalize([Text.NormalizationForm]::FormKC).Trim()
+    if ($text -eq '') { return @(1..$count) }
+    $picked = New-Object System.Collections.Generic.List[int]
+    foreach ($part in @($text -split '[,、\s]+' | Where-Object { $_ })) {
+        $n = 0
+        if (-not [int]::TryParse($part, [ref]$n) -or $n -lt 1 -or $n -gt $count) { return $null }
+        if (-not $picked.Contains($n)) { $picked.Add($n) }
+    }
+    if ($picked.Count -eq 0) { return $null }
+    $picked.ToArray()
+}
+
+# 変更があるグループが 2 つ以上のとき、入れるものを選んでもらう。やめるときは何も返さない
+function Select-ChangeGroups($todo) {
+    $groups = @($todo | Group-Object -Property Group | Sort-Object Name)
+    if ($groups.Count -lt 2) { return $todo }
+    Write-Host '変更があるグループ:'
+    for ($i = 0; $i -lt $groups.Count; $i++) {
+        $line = "  {0}. {1}（{2} 件）" -f ($i + 1), $GroupName[$groups[$i].Name], $groups[$i].Count
+        if (@($groups[$i].Group | Where-Object { $_.Kind -in $RestartKinds }).Count -gt 0) { $line += '※途中でネットが数秒切れます' }
+        Write-Host $line
+    }
+    $c = Read-Host '入れる番号（例: 1,3。Enter = すべて、n = 中止）'
+    if ("$c".Trim() -eq 'n') { Write-Host '中止しました。'; return }
+    $picked = ConvertFrom-GroupAnswer $c $groups.Count
+    if ($null -eq $picked) { Write-Host '番号が違います。'; return }
+    $keys = @($picked | ForEach-Object { $groups[$_ - 1].Name })
+    Write-Host ''
+    $todo | Where-Object { $_.Group -in $keys }
+}
+
 function Invoke-Apply {
     Show-Adapters
     $state = @(Get-State)
@@ -1183,7 +1220,13 @@ function Invoke-Apply {
         Write-Host 'すべておすすめどおりです。変更はありません。' -ForegroundColor Green
         return
     }
-    Write-Host "$($todo.Count) 件を変更します。途中でネットが数秒切れるので、ゲームや通話は終えてから進めてください。" -ForegroundColor Yellow
+    $todo = @(Select-ChangeGroups $todo)
+    if ($todo.Count -eq 0) { return }
+    if (@($todo | Where-Object { $_.Kind -in $RestartKinds }).Count -gt 0) {
+        Write-Host "$($todo.Count) 件を変更します。途中でネットが数秒切れるので、ゲームや通話は終えてから進めてください。" -ForegroundColor Yellow
+    } else {
+        Write-Host "$($todo.Count) 件を変更します。" -ForegroundColor Yellow
+    }
     if ((Read-Host '進めますか？ (y/n)') -ne 'y') { Write-Host '中止しました。'; return }
 
     New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
